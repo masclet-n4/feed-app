@@ -1,0 +1,85 @@
+import { XML } from 'bun'
+import type { ItemDraft, PollResult, SourceAdapter } from '../source-adapter'
+import type { FeedChannel } from '../../types/feed'
+import { assertPublicUrl } from '../../validation'
+import { stripTags } from '../../sanitize'
+
+const TIMEOUT_MS = 15_000
+
+const asArray = <T>(v: T | T[] | undefined): T[] => {
+  if (v === undefined) return []
+  return Array.isArray(v) ? v : [v]
+}
+const str = (v: unknown): string | undefined => (v === undefined || v === null || v === '' ? undefined : String(v))
+const guidOf = (g: any): string | undefined => str(typeof g === 'object' && g !== null ? g['#text'] : g)
+const toIso = (s?: string): string | undefined => {
+  if (!s) return undefined
+  const d = new Date(s)
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
+}
+
+type MediaItem = { url: string; type: 'image' | 'video' }
+
+const mediaType = (mime?: string, medium?: string): MediaItem['type'] | undefined => {
+  if (mime?.startsWith('image/') || medium === 'image') return 'image'
+  if (mime?.startsWith('video/') || medium === 'video') return 'video'
+  return undefined
+}
+
+// Imágenes y vídeos del item: media:content (puede repetirse), media:thumbnail y enclosure. Sin duplicados.
+const mediaOf = (i: any): MediaItem[] => {
+  const found: MediaItem[] = []
+  const add = (url: unknown, type: MediaItem['type'] | undefined) => {
+    if (typeof url === 'string' && type && /^https?:\/\//.test(url) && !found.some((m) => m.url === url)) {
+      found.push({ url, type })
+    }
+  }
+  for (const m of asArray<any>(i['media:content'])) add(m?.['@url'], mediaType(m?.['@type'], m?.['@medium']))
+  for (const m of asArray<any>(i['media:thumbnail'])) add(m?.['@url'], 'image')
+  for (const e of asArray<any>(i.enclosure)) add(e?.['@url'], mediaType(e?.['@type']))
+  return found
+}
+
+/** Normaliza los items de un RSS ya parseado. Sin guid ni link no hay id estable: el item se descarta. */
+export const parseRssItems = (xml: any): ItemDraft[] =>
+  asArray<any>(xml?.rss?.channel?.item).flatMap((i) => {
+    const external_id = guidOf(i.guid) ?? str(i.link)
+    if (!external_id) return []
+    return [{
+      external_id,
+      url: str(i.link),
+      title: str(i.title) ?? '(sin título)',
+      excerpt: str(i.description) ? stripTags(str(i.description)!) : null,
+      content: str(i['content:encoded']) ?? str(i.description),
+      published_at: toIso(str(i.pubDate)),
+      media: mediaOf(i),
+    }]
+  })
+
+class RssSource implements SourceAdapter {
+  async poll(channel: FeedChannel): Promise<PollResult> {
+    // ponytail: validamos host literal antes de fetch; falta DNS y redirects (SSRF parcial, aceptado)
+    const url = assertPublicUrl(channel.config.url)
+    const headers: Record<string, string> = {}
+    if (channel.etag) headers['If-None-Match'] = channel.etag
+    if (channel.last_modified) headers['If-Modified-Since'] = channel.last_modified
+
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    if (res.status === 304) return { items: [], notModified: true }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+
+    // ponytail: XML.parse no tipa la forma del RSS; tipar cuando se inspeccionen feeds reales
+    const xml: any = XML.parse(await res.text())
+    if (!xml?.rss?.channel) throw new Error('RSS sin <channel>')
+
+    return {
+      items: parseRssItems(xml),
+      validators: {
+        etag: res.headers.get('etag') ?? undefined,
+        last_modified: res.headers.get('last-modified') ?? undefined,
+      },
+    }
+  }
+}
+
+export const RssAdapter = new RssSource()

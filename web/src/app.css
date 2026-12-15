@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* Paleta extraída del figcraft (zinc + acentos de aviso). */
+@theme {
+  --color-ink: #18181b;
+  --color-ink-2: #52525b;
+  --color-muted: #71717a;
+  --color-line: #e4e4e7;
+  --color-surface: #f4f4f5;
+  --color-canvas: #fafafa;
+  --color-warn-bg: #fef3c7;
+  --color-warn-ink: #a16207;
+  --color-error-bg: #fef2f2;
+  --color-error-ink: #b91c1c;
+}
+
+@layer base {
+  body {
+    @apply bg-white text-ink antialiased;
+  }
+}

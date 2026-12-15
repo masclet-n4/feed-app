@@ -1,0 +1,125 @@
+import type { BunRequest } from 'bun'
+import type { FeedRepository } from '../database/feed-repository'
+import { AppError } from '../errors'
+import { getSources } from '../services/get-sources'
+import { addSource } from '../services/add-source'
+import { updateSource } from '../services/update-source'
+import { addChannel } from '../services/add-channel'
+import { updateChannel } from '../services/update-channel'
+import { getInfoDetail, listInfo } from '../services/list-info'
+import { setInfoState } from '../services/info-state'
+import { deleteChannel, deleteSource } from '../services/delete-feed'
+import { parseChannelInput, parseChannelPatch, parseInfoPatch, parseInfoQuery, parseSourceInput, parseSourcePatch, readJson } from '../validation'
+import { onEvent } from '../events'
+// Convierte cualquier excepción en JSON { error: { code, message, details? } }; las internas se registran y no se detallan.
+const withErrors = (handler: (req: BunRequest) => Promise<Response>) => async (req: BunRequest) => {
+  try {
+    return await handler(req)
+  } catch (e) {
+    if (e instanceof AppError) {
+      return Response.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status })
+    }
+    console.error('[api]', req.method, new URL(req.url).pathname, e)
+    return Response.json({ error: { code: 'internal', message: 'Error interno' } }, { status: 500 })
+  }
+}
+
+export default (feedRepository: FeedRepository) => ({
+  '/api/sources': {
+    GET: withErrors(async () => {
+      const sources = await getSources(feedRepository)
+      return Response.json(sources)
+    }),
+    POST: withErrors(async (req) => {
+      const source = parseSourceInput(await readJson(req))
+      const ok = await addSource(feedRepository, source)
+      return Response.json(ok)
+    }),
+  },
+  '/api/sources/:id': {
+    DELETE: withErrors(async (req) => {
+      await deleteSource(feedRepository, req.params.id as string)
+      return new Response(null, { status: 204 })
+    }),
+    PATCH: withErrors(async (req) => {
+      const patch = parseSourcePatch(await readJson(req))
+      const id = req.params.id as string
+      const ok = await updateSource(feedRepository, id, patch)
+      return Response.json(ok)
+    })
+  },
+  '/api/sources/:id/channels': {
+    POST: withErrors(async (req) => {
+      const channel = parseChannelInput(await readJson(req))
+      const sourceId = req.params.id as string
+      const ok = await addChannel(feedRepository, sourceId, channel)
+      return Response.json(ok)
+    })
+  },
+  '/api/channels/:id': {
+    DELETE: withErrors(async (req) => {
+      await deleteChannel(feedRepository, req.params.id as string)
+      return new Response(null, { status: 204 })
+    }),
+    PATCH: withErrors(async (req) => {
+      const patch = parseChannelPatch(await readJson(req))
+      const id = req.params.id as string
+      return Response.json(await updateChannel(feedRepository, id, patch))
+    })
+  },
+  '/api/info': {
+    GET: withErrors(async (req) => {
+      const query = parseInfoQuery(new URL(req.url).searchParams)
+      return Response.json(await listInfo(feedRepository, query))
+    })
+  },
+  '/api/info/:id': {
+    GET: withErrors(async (req) => Response.json(await getInfoDetail(feedRepository, req.params.id as string))),
+    PATCH: withErrors(async (req) => {
+      const state = parseInfoPatch(await readJson(req))
+      const id = req.params.id as string
+      return Response.json(await setInfoState(feedRepository, id, state))
+    })
+  },
+  '/api/events': {
+    GET: (req: BunRequest) => {
+      const encoder = new TextEncoder()
+      let cleanup = () => {}
+
+      const stream = new ReadableStream({
+        start(controller) {
+          // Cada evento se escribe con el formato SSE: "event:", "data:" y una línea vacía.
+          const send = (event: string, data: unknown) =>
+            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+
+          const unsubscribe = onEvent(send)
+
+          // Ping: una línea que empieza por ":" es comentario; mantiene viva la conexión.
+          const ping = setInterval(() => controller.enqueue(encoder.encode(': ping\n\n')), 25_000)
+
+          cleanup = () => {
+            unsubscribe() // deja de recibir eventos
+            clearInterval(ping) // para el ping
+          }
+
+          // El navegador cerró la conexión: limpia para no acumular suscriptores muertos.
+          req.signal.addEventListener('abort', () => {
+            cleanup()
+            try { controller.close() } catch { /* ya cerrado */ }
+          })
+        },
+        cancel() {
+          cleanup()
+        },
+      })
+
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        },
+      })
+    },
+  },
+})
