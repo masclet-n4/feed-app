@@ -66,7 +66,15 @@ class RssSource implements SourceAdapter {
 
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) })
     if (res.status === 304) return { items: [], notModified: true }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok) {
+      // Cabeceras que suelen explicar un 403: quién responde y si es un desafío anti-bot.
+      const hints: string[] = []
+      for (const h of ['server', 'cf-mitigated']) {
+        const v = res.headers.get(h)
+        if (v) hints.push(`${h}: ${v}`)
+      }
+      throw new Error(`HTTP ${res.status}${hints.length ? ` (${hints.join(', ')})` : ''}`)
+    }
 
     // ponytail: XML.parse no tipa la forma del RSS; tipar cuando se inspeccionen feeds reales
     const xml: any = XML.parse(await res.text())

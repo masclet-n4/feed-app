@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { feedRepository } from './database/pocketbase'
 import feedRoutes from './routes/feed'
 import { startPolling } from './services/start-polling'
+import { log } from './log'
 
 const port = Number(process.env.PORT ?? 3100)
 const dist = join(import.meta.dir, '../../web/dist')
@@ -33,4 +34,5 @@ Bun.serve({
   },
 })
 
+log('info', 'servidor escuchando', { port })
 startPolling(feedRepository)
