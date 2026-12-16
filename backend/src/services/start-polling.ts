@@ -4,6 +4,7 @@ import type { SourceAdapter } from '../sources/source-adapter'
 import { RssAdapter } from '../sources/rss'
 import { emitEvent } from '../events'
 import { log } from '../log'
+import { AppError } from '../errors'
 
 const ADAPTER_MAP = {
   rss: RssAdapter,
@@ -33,7 +34,8 @@ export async function pollChannel(repo: FeedRepository, channel: FeedChannel, ad
         emitEvent('info.created', {id: saved.id})
       } catch (e) {
         failed++
-        log('error', 'item no guardado', { ...where, external_id: item.external_id, error: errorText(e) })
+        // details trae { campo: motivo } cuando PocketBase rechaza un campo concreto.
+        log('error', 'item no guardado', { ...where, external_id: item.external_id, error: errorText(e), details: e instanceof AppError ? e.details : undefined })
       }
     }
     if (failed) status.last_error = `${failed} items no guardados`
