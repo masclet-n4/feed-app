@@ -1,18 +1,33 @@
 <script lang="ts">
   import { reader } from './reader.svelte'
-  import { markRead, markSaved } from '../inbox/inbox.svelte'
+  import { inbox, markRead, markSaved } from '../inbox/inbox.svelte'
+  import { nav } from '../nav/nav.svelte'
   import { api } from '../api/client'
+  import Icon from '../ui/Icon.svelte'
 
-  // PocketBase devuelve "2026-12-14 15:22:41.000Z". Date necesita "T" en vez del espacio.
-  const fmt = (s: string) => (s ? new Date(s.replace(' ', 'T')).toLocaleString('es-ES') : '')
+  // Tiempo relativo corto fiel al Figcraft ("hace 12 min", "hace 2 h", "ayer").
+  function relTime(s: string): string {
+    if (!s) return ''
+    const ms = Date.now() - new Date(s.replace(' ', 'T')).getTime()
+    const min = Math.max(0, Math.floor(ms / 60_000))
+    if (min < 1) return 'ahora'
+    if (min < 60) return `hace ${min} min`
+    const h = Math.floor(min / 60)
+    if (h < 24) return `hace ${h} h`
+    const d = Math.floor(h / 24)
+    return d === 1 ? 'ayer' : `hace ${d} d`
+  }
 
   const id = $derived(reader.item?.id)
-  // HTML ya saneado por el backend (lista blanca). Se pinta con {@html}.
   let content = $state('')
   let loading = $state(false)
   let error = $state('')
 
-  // Pide el detalle (contenido completo) cada vez que cambia el item abierto.
+  // Índice actual dentro de la lista visible para Anterior / Siguiente.
+  const idx = $derived(id ? inbox.items.findIndex((i) => i.id === id) : -1)
+  const prevItem = $derived(idx > 0 ? inbox.items[idx - 1] : null)
+  const nextItem = $derived(idx >= 0 && idx < inbox.items.length - 1 ? inbox.items[idx + 1] : null)
+
   $effect(() => {
     const current = id
     if (!current) return
@@ -26,7 +41,6 @@
       .finally(() => { loading = false })
   })
 
-  // Actualiza la copia local con el estado que devuelve el servidor.
   async function act(action: () => Promise<{ read_at: string; saved_at: string }>) {
     error = ''
     try {
@@ -42,75 +56,178 @@
   {@const item = reader.item}
   {@const images = item.media.filter((m) => m.type === 'image')}
   {@const videos = item.media.filter((m) => m.type === 'video')}
-  <article class="mx-auto max-w-2xl p-4 md:p-6">
-    <button class="text-sm text-ink-2 hover:underline" onclick={() => reader.close()}>← Volver</button>
-
-    <p class="mt-4 text-xs text-muted">
-      {item.source.name} · {item.channel.name} · {fmt(item.published_at)}
-    </p>
-    <h2 class="mt-2 text-xl font-semibold text-ink">{item.title}</h2>
-
-    {#each images.slice(0, 1) as img (img.url)}
-      <img
-        src={img.url}
-        alt=""
-        loading="lazy"
-        referrerpolicy="no-referrer"
-        class="mt-4 w-full rounded-lg bg-surface object-cover"
-        onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
-      />
-    {/each}
-
-    {#if loading}
-      <p class="mt-4 text-sm text-muted">Cargando contenido…</p>
-    {:else if content}
-      <div class="mt-4 space-y-3 leading-relaxed text-ink-2 [&_a]:text-ink [&_a]:underline [&_img]:w-full [&_img]:rounded-lg">
-        {@html content}
+  <div class="flex h-full flex-col bg-white">
+    <!-- Top bar móvil -->
+    <header class="sticky top-0 z-10 flex h-[62px] shrink-0 items-center justify-between border-b border-line bg-white px-4 md:hidden">
+      <button class="inline-flex items-center gap-2 text-sm font-bold text-ink" onclick={() => reader.close()}>
+        <Icon name="arrow-left" class="h-4 w-4" />
+        <span>{nav.view === 'guardados' ? 'Guardados' : 'Bandeja'}</span>
+      </button>
+      <div class="flex items-center gap-1">
+        <button
+          class="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink hover:bg-surface"
+          aria-label={item.saved_at ? 'Quitar de guardados' : 'Guardar'}
+          onclick={() => act(() => markSaved(item.id, !item.saved_at))}
+        >
+          <Icon name="star" class="h-5 w-5" filled={Boolean(item.saved_at)} />
+        </button>
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink hover:bg-surface"
+          aria-label="Abrir original"
+        >
+          <Icon name="external-link" class="h-5 w-5" />
+        </a>
       </div>
-    {:else if item.excerpt}
-      <p class="mt-4 leading-relaxed text-ink-2">{item.excerpt}</p>
-    {:else}
-      <span class="mt-4 inline-block rounded-md bg-warn-bg px-2 py-0.5 text-xs text-warn-ink">
-        Sin contenido completo en el feed
-      </span>
-    {/if}
+    </header>
 
-    {#each images.slice(1) as img (img.url)}
-      <img
-        src={img.url}
-        alt=""
-        loading="lazy"
-        referrerpolicy="no-referrer"
-        class="mt-4 w-full rounded-lg bg-surface object-cover"
-        onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
-      />
-    {/each}
+    <!-- Contenido del artículo -->
+    <article class="flex-1 overflow-y-auto px-5 py-6 pb-24 md:px-9 md:py-8 md:pb-10">
+      <div class="mx-auto max-w-[600px]">
+        <p class="text-[11px] font-bold uppercase tracking-wide text-muted md:text-xs">
+          {item.source.name} · {item.type || item.channel.name} · {relTime(item.published_at)}
+        </p>
 
-    {#each videos as v (v.url)}
-      <a href={v.url} target="_blank" rel="noopener noreferrer" class="mt-4 inline-block text-sm text-ink underline">
-        Ver vídeo ↗
-      </a>
-    {/each}
+        <h1 class="mt-3 text-2xl font-bold leading-snug text-ink md:text-[26px]">
+          {item.title}
+        </h1>
 
-    {#if error}
-      <p class="mt-4 rounded-lg bg-error-bg px-3 py-2 text-sm text-error-ink">{error}</p>
-    {/if}
+        <p class="mt-3 text-xs text-muted md:text-[13px]">
+          {item.channel.name}
+        </p>
 
-    <div class="mt-6 flex flex-wrap gap-2">
+        <!-- Acciones en escritorio -->
+        <div class="mt-6 hidden flex-wrap items-center gap-2.5 md:flex">
+          <button
+            class="inline-flex h-[38px] items-center gap-2 rounded-md bg-surface px-4 text-[13px] text-ink transition hover:bg-line"
+            onclick={() => act(() => markSaved(item.id, !item.saved_at))}
+          >
+            <Icon name="star" class="h-4 w-4" filled={Boolean(item.saved_at)} />
+            <span>{item.saved_at ? 'Guardado' : 'Guardar'}</span>
+          </button>
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex h-[38px] items-center gap-2 rounded-md bg-surface px-4 text-[13px] text-ink transition hover:bg-line"
+          >
+            <Icon name="external-link" class="h-4 w-4" />
+            <span>Abrir original</span>
+          </a>
+          <button
+            class="inline-flex h-[38px] items-center gap-2 rounded-md bg-surface px-4 text-[13px] text-ink transition hover:bg-line"
+            onclick={() => act(() => markRead(item.id, !item.read_at))}
+          >
+            <span>{item.read_at ? 'Marcar no leído' : 'Marcar leído'}</span>
+          </button>
+          <div class="ml-auto flex items-center gap-1">
+            <button
+              class="inline-flex h-[38px] items-center gap-1 rounded-md px-2.5 text-xs text-ink-2 transition hover:bg-surface disabled:opacity-35"
+              disabled={!prevItem}
+              onclick={() => prevItem && reader.open(prevItem)}
+            >
+              <Icon name="arrow-left" class="h-3.5 w-3.5" />
+              <span>Anterior</span>
+            </button>
+            <button
+              class="inline-flex h-[38px] items-center gap-1 rounded-md px-2.5 text-xs text-ink-2 transition hover:bg-surface disabled:opacity-35"
+              disabled={!nextItem}
+              onclick={() => nextItem && reader.open(nextItem)}
+            >
+              <span>Siguiente</span>
+              <Icon name="arrow-right" class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {#if !loading && !content && item.excerpt}
+          <div class="mt-5 rounded-md bg-warn-bg px-3.5 py-2.5 text-[11px] font-bold text-ink">
+            Contenido parcial · solo se muestra el extracto
+          </div>
+        {/if}
+
+        <hr class="my-6 border-line" />
+
+        {#each images.slice(0, 1) as img (img.url)}
+          <img
+            src={img.url}
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            class="mb-5 w-full rounded-md bg-surface object-cover"
+            onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
+          />
+        {/each}
+
+        {#if loading}
+          <p class="text-sm text-muted">Cargando contenido…</p>
+        {:else if content}
+          <div class="space-y-4 text-[15px] leading-relaxed text-body md:text-base [&_a]:text-ink [&_a]:underline [&_img]:w-full [&_img]:rounded-md">
+            {@html content}
+          </div>
+        {:else if item.excerpt}
+          <p class="text-[15px] leading-relaxed text-body md:text-base">{item.excerpt}</p>
+        {:else}
+          <div class="rounded-md bg-warn-bg px-3.5 py-2.5 text-xs font-medium text-warn-ink">
+            Sin contenido completo en el feed. Ábrelo en el enlace original.
+          </div>
+        {/if}
+
+        {#each images.slice(1) as img (img.url)}
+          <img
+            src={img.url}
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            class="mt-5 w-full rounded-md bg-surface object-cover"
+            onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
+          />
+        {/each}
+
+        {#each videos as v (v.url)}
+          <a href={v.url} target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-ink underline">
+            Ver vídeo <Icon name="external-link" class="h-3.5 w-3.5" />
+          </a>
+        {/each}
+
+        {#if error}
+          <p class="mt-5 rounded-md bg-error-bg px-3.5 py-2.5 text-sm text-error-ink">{error}</p>
+        {/if}
+      </div>
+    </article>
+
+    <!-- Barra inferior fija móvil (74px) -->
+    <footer class="fixed inset-x-0 bottom-0 z-20 flex h-[74px] items-center justify-between border-t border-line bg-white px-4 md:hidden">
       <button
-        class="rounded-md border border-line px-3 py-2 text-sm text-ink-2 hover:bg-surface"
-        onclick={() => act(() => markSaved(item.id, !item.saved_at))}
-      >{item.saved_at ? 'Quitar de guardados' : 'Guardar'}</button>
+        class="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-ink-2 disabled:opacity-35"
+        disabled={!prevItem}
+        onclick={() => prevItem && reader.open(prevItem)}
+      >
+        <Icon name="arrow-left" class="h-3.5 w-3.5" />
+        <span>Anterior</span>
+      </button>
       <button
-        class="rounded-md border border-line px-3 py-2 text-sm text-ink-2 hover:bg-surface"
+        class="px-3 py-2 text-xs text-ink-2"
         onclick={() => act(() => markRead(item.id, !item.read_at))}
-      >{item.read_at ? 'Marcar sin leer' : 'Marcar como leído'}</button>
-      <a
-        href={item.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="rounded-md bg-ink px-3 py-2 text-sm text-white"
-      >Abrir original ↗</a>
-    </div>
-  </article>
+      >
+        {item.read_at ? '○ No leído' : '● Leído'}
+      </button>
+      <button
+        class="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-ink-2 disabled:opacity-35"
+        disabled={!nextItem}
+        onclick={() => nextItem && reader.open(nextItem)}
+      >
+        <span>Siguiente</span>
+        <Icon name="arrow-right" class="h-3.5 w-3.5" />
+      </button>
+    </footer>
+  </div>
+{:else}
+  <!-- Escritorio sin artículo seleccionado -->
+  <div class="hidden h-full flex-col items-center justify-center p-8 text-center md:flex">
+    <p class="text-sm font-medium text-ink-2">Selecciona un artículo para leerlo</p>
+    <p class="mt-1 text-xs text-muted">El contenido completo aparecerá aquí.</p>
+  </div>
 {/if}

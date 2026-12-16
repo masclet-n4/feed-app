@@ -2,179 +2,540 @@
   import { onMount } from 'svelte'
   import {
     sources, loadSources, addSourceWithFeed, addChannelTo, removeSource, removeChannel,
+    updateSource, retrySource, previewSource,
   } from './sources.svelte'
+  import type { SourceView } from '../api/types'
   import Skeleton from '../ui/Skeleton.svelte'
   import Icon from '../ui/Icon.svelte'
 
-  // Alta de medio (formulario principal).
-  let name = $state('')
-  let url = $state('')
+  type Mode = 'list' | 'add' | 'detail' | 'confirm-delete'
+  let mode = $state<Mode>('list')
+  let selectedId = $state<string | null>(null)
+
+  // Estado del formulario "Añadir fuente"
+  let addUrl = $state('')
+  let addName = $state('')
+  let testing = $state(false)
+  let preview = $state<{ title: string; items: { title: string; url?: string }[] } | null>(null)
+  let previewError = $state('')
   let saving = $state(false)
 
-  // Alta de canal dentro de un medio: id del medio con el formulario abierto.
-  let addingTo = $state<string | null>(null)
+  // Estado de "Detalle de fuente"
+  let editing = $state(false)
+  let editName = $state('')
   let chName = $state('')
   let chUrl = $state('')
+  let busy = $state(false)
+  let actionError = $state('')
 
-  // Acción en curso (id del medio o canal): deshabilita su botón y muestra el spinner.
-  let busy = $state<string | null>(null)
-  let error = $state('')
+  const selected = $derived(sources.items.find((s) => s.id === selectedId) ?? null)
 
-  onMount(loadSources)
+  onMount(() => {
+    loadSources()
+    if (sources.openAddOnMount) {
+      sources.openAddOnMount = false
+      openAdd()
+    }
+  })
 
-  const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error desconocido')
+  function relTime(s: string): string {
+    if (!s) return '—'
+    const ms = Date.now() - new Date(s.replace(' ', 'T')).getTime()
+    const min = Math.max(0, Math.floor(ms / 60_000))
+    if (min < 1) return 'ahora'
+    if (min < 60) return `hace ${min} min`
+    const h = Math.floor(min / 60)
+    if (h < 24) return `hace ${h} h`
+    const d = Math.floor(h / 24)
+    return d === 1 ? 'ayer' : `hace ${d} d`
+  }
 
-  async function run(id: string, action: () => Promise<void>) {
-    busy = id
-    error = ''
+  function sourceStatus(s: SourceView): { label: string; kind: 'ok' | 'paused' | 'error'; errorText: string; lastChecked: string } {
+    const errCh = s.channels.find((c) => c.last_error)
+    const lastChecked = s.channels.map((c) => c.last_checked_at).filter(Boolean).sort().at(-1) ?? ''
+    if (!s.enabled || s.archived) return { label: 'Pausada', kind: 'paused', errorText: '', lastChecked }
+    if (errCh) return { label: `Error · ${errCh.last_error.slice(0, 24)}`, kind: 'error', errorText: errCh.last_error, lastChecked }
+    return { label: 'Activa', kind: 'ok', errorText: '', lastChecked }
+  }
+
+  function openAdd() {
+    addUrl = ''
+    addName = ''
+    preview = null
+    previewError = ''
+    actionError = ''
+    mode = 'add'
+  }
+
+  function openDetail(s: SourceView) {
+    selectedId = s.id
+    editing = false
+    editName = s.name
+    chName = ''
+    chUrl = ''
+    actionError = ''
+    mode = 'detail'
+  }
+
+  async function onTestFeed() {
+    if (!addUrl.trim()) return
+    testing = true
+    preview = null
+    previewError = ''
     try {
-      await action()
+      const res = await previewSource(addUrl.trim())
+      preview = res
+      if (!addName.trim() && res.title) addName = res.title
     } catch (e) {
-      error = msg(e)
+      previewError = e instanceof Error ? e.message : 'No se detectó un feed RSS válido'
     } finally {
-      busy = null
+      testing = false
     }
   }
 
-  async function add(e: SubmitEvent) {
+  async function onSaveSource(e: SubmitEvent) {
     e.preventDefault()
+    if (!addName.trim() || !addUrl.trim()) return
     saving = true
-    await run('new', async () => {
-      await addSourceWithFeed(name.trim(), url.trim())
-      name = ''
-      url = ''
-    })
-    saving = false
+    actionError = ''
+    try {
+      await addSourceWithFeed(addName.trim(), addUrl.trim())
+      mode = 'list'
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : 'Error al añadir la fuente'
+    } finally {
+      saving = false
+    }
   }
 
-  async function addChannel(sourceId: string) {
-    await run(sourceId, async () => {
-      await addChannelTo(sourceId, chName.trim(), chUrl.trim())
-      addingTo = null
+  async function onRetry(s: SourceView) {
+    busy = true
+    actionError = ''
+    try {
+      await retrySource(s.id)
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : 'Error al reintentar'
+    } finally {
+      busy = false
+    }
+  }
+
+  async function onTogglePause(s: SourceView) {
+    busy = true
+    actionError = ''
+    try {
+      await updateSource(s.id, { enabled: !s.enabled })
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : 'Error al actualizar la fuente'
+    } finally {
+      busy = false
+    }
+  }
+
+  async function onSaveEdit(e: SubmitEvent, s: SourceView) {
+    e.preventDefault()
+    if (!editName.trim()) return
+    busy = true
+    actionError = ''
+    try {
+      await updateSource(s.id, { name: editName.trim() })
+      editing = false
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : 'Error al guardar cambios'
+    } finally {
+      busy = false
+    }
+  }
+
+  async function onAddChannel(e: SubmitEvent, s: SourceView) {
+    e.preventDefault()
+    if (!chName.trim() || !chUrl.trim()) return
+    busy = true
+    actionError = ''
+    try {
+      await addChannelTo(s.id, chName.trim(), chUrl.trim())
       chName = ''
       chUrl = ''
-    })
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : 'Error al añadir canal'
+    } finally {
+      busy = false
+    }
   }
 
-  const input = 'rounded-md border border-line bg-white px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-ink/15'
-  const btnPrimary = 'inline-flex items-center justify-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-medium text-white transition hover:bg-ink-2 disabled:cursor-not-allowed disabled:opacity-50'
-  const btnIcon = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-2 transition hover:bg-surface disabled:opacity-50'
-  const btnIconDanger = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-error-ink transition hover:bg-error-bg disabled:opacity-50'
+  async function onDeleteConfirmed(s: SourceView) {
+    busy = true
+    actionError = ''
+    try {
+      await removeSource(s.id)
+      selectedId = null
+      mode = 'list'
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : 'Error al eliminar'
+    } finally {
+      busy = false
+    }
+  }
+
+  const inputCls = 'h-11 w-full rounded-md border border-input bg-white px-3.5 text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none'
 </script>
 
-<section class="mx-auto max-w-3xl p-4 md:p-6">
-  <form onsubmit={add} class="rounded-xl border border-line bg-canvas p-4">
-    <h2 class="text-sm font-semibold text-ink">Añadir fuente</h2>
-    <p class="mt-0.5 text-xs text-muted">Un medio con un primer canal RSS. Puedes añadir más canales después.</p>
-    <div class="mt-3 flex flex-col gap-2 md:flex-row md:items-end">
-      <label class="flex flex-1 flex-col gap-1 text-xs text-ink-2">
-        Medio
-        <input bind:value={name} required placeholder="El País" class={input} />
+{#if mode === 'add'}
+  <!-- Pantallas 04 y 06: Añadir fuente + Probar fuente + Error -->
+  <section class="mx-auto max-w-[460px] px-5 py-5 md:py-8">
+    <button class="inline-flex items-center gap-2 text-sm font-bold text-ink" onclick={() => (mode = 'list')}>
+      <Icon name="arrow-left" class="h-4 w-4" />
+      <span>Fuentes</span>
+    </button>
+
+    <h1 class="mt-6 text-2xl font-bold text-ink">Añadir fuente</h1>
+    <p class="mt-1.5 text-[13px] text-muted">Pega una URL para detectar y probar la fuente.</p>
+
+    <form onsubmit={onSaveSource} class="mt-6 space-y-4">
+      <label class="block">
+        <span class="mb-1.5 block text-[11px] font-bold text-muted">URL</span>
+        <input
+          bind:value={addUrl}
+          type="url"
+          required
+          placeholder="https://ejemplo.com/feed.xml"
+          class={inputCls}
+        />
       </label>
-      <label class="flex flex-[2] flex-col gap-1 text-xs text-ink-2">
-        URL RSS
-        <input bind:value={url} type="url" required placeholder="https://…/feed.xml" class={input} />
+
+      <label class="block">
+        <span class="mb-1.5 block text-[11px] font-bold text-muted">Nombre</span>
+        <input
+          bind:value={addName}
+          required
+          placeholder="Nombre de la fuente"
+          class={inputCls}
+        />
       </label>
-      <button disabled={saving} class={btnPrimary}>
-        <Icon name={saving ? 'spinner' : 'plus'} />
-        {saving ? 'Añadiendo…' : 'Añadir fuente'}
+
+      <label class="block">
+        <span class="mb-1.5 block text-[11px] font-bold text-muted">Tipo de fuente</span>
+        <select class={inputCls} disabled>
+          <option value="rss">RSS</option>
+        </select>
+      </label>
+
+      <button
+        type="button"
+        disabled={testing || !addUrl.trim()}
+        onclick={onTestFeed}
+        class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-surface text-[13px] font-bold text-ink transition hover:bg-line disabled:opacity-50"
+      >
+        {#if testing}<Icon name="spinner" class="h-4 w-4" />{/if}
+        <span>{testing ? 'Probando…' : 'Probar fuente'}</span>
       </button>
-    </div>
-  </form>
 
-  {#if error}
-    <p class="mt-4 rounded-lg bg-error-bg px-3 py-2 text-sm text-error-ink">{error}</p>
-  {/if}
-  {#if sources.error}
-    <p class="mt-4 rounded-lg bg-error-bg px-3 py-2 text-sm text-error-ink">{sources.error}</p>
-  {/if}
+      {#if previewError}
+        <!-- Pantalla 06: Error al añadir fuente -->
+        <div class="rounded-md bg-warn-bg p-4">
+          <p class="text-[13px] font-bold text-ink">No encontramos un feed</p>
+          <p class="mt-1 text-xs text-ink-2">{previewError}</p>
+        </div>
+      {/if}
 
-  <h2 class="mt-8 text-xs font-semibold uppercase tracking-wide text-muted">
-    Tus fuentes · {sources.items.length}
-  </h2>
-
-  {#if sources.loading && sources.items.length === 0}
-    <div class="mt-3 space-y-3">
-      <Skeleton lines={2} class="rounded-xl border border-line p-4" />
-      <Skeleton lines={2} class="rounded-xl border border-line p-4" />
-    </div>
-  {:else}
-    <ul class="mt-3 space-y-3">
-      {#each sources.items as source (source.id)}
-        <li class="rounded-xl border border-line p-4">
-          <div class="flex items-center justify-between gap-2">
-            <p class="font-medium text-ink">{source.name}</p>
-            <div class="flex gap-1">
-              <button
-                class={btnIcon}
-                title="Añadir canal"
-                aria-label="Añadir canal a {source.name}"
-                onclick={() => (addingTo = addingTo === source.id ? null : source.id)}
-              ><Icon name="plus" /></button>
-              <button
-                class={btnIconDanger}
-                title="Borrar medio"
-                aria-label="Borrar medio {source.name}"
-                disabled={busy === source.id}
-                onclick={() => confirm(`¿Borrar "${source.name}" con todos sus canales y noticias?`) &&
-                  run(source.id, () => removeSource(source.id))}
-              ><Icon name={busy === source.id ? 'spinner' : 'trash'} /></button>
-            </div>
-          </div>
-
+      {#if preview}
+        <div class="pt-1">
+          <p class="text-[13px] font-bold text-ink">Vista previa · {preview.items.length} elementos</p>
           <ul class="mt-2 divide-y divide-line">
-            {#each source.channels as ch (ch.id)}
-              <li class="flex items-center justify-between gap-2 py-2">
-                <div class="min-w-0">
-                  <p class="truncate text-sm text-ink-2">
-                    {ch.name}
-                    <span class="ml-1 rounded bg-surface px-1.5 py-0.5 text-xs text-muted">
-                      {ch.enabled && !ch.archived ? 'activo' : 'pausado'}
-                    </span>
-                  </p>
-                  {#if ch.last_error}
-                    <p class="truncate text-xs text-error-ink">{ch.last_error}</p>
-                  {/if}
-                </div>
-                <button
-                  class={btnIconDanger}
-                  title="Borrar canal"
-                  aria-label="Borrar canal {ch.name}"
-                  disabled={busy === ch.id}
-                  onclick={() => confirm(`¿Borrar el canal "${ch.name}" y sus noticias?`) &&
-                    run(ch.id, () => removeChannel(ch.id))}
-                ><Icon name={busy === ch.id ? 'spinner' : 'trash'} /></button>
-              </li>
+            {#each preview.items as item (item.title)}
+              <li class="py-2.5 text-xs text-ink-2">• {item.title}</li>
             {:else}
-              <li class="py-2 text-sm text-muted">Sin canales</li>
+              <li class="py-2.5 text-xs text-muted">El feed responde pero no tiene elementos todavía.</li>
             {/each}
           </ul>
+        </div>
+      {/if}
 
-          {#if addingTo === source.id}
-            <form
-              onsubmit={(e) => { e.preventDefault(); addChannel(source.id) }}
-              class="mt-3 flex flex-col gap-2 rounded-lg bg-canvas p-3 md:flex-row md:items-end"
-            >
-              <label class="flex flex-1 flex-col gap-1 text-xs text-ink-2">
-                Nombre del canal
-                <input bind:value={chName} required placeholder="Portada" class={input} />
-              </label>
-              <label class="flex flex-[2] flex-col gap-1 text-xs text-ink-2">
-                URL RSS
-                <input bind:value={chUrl} type="url" required placeholder="https://…/feed.xml" class={input} />
-              </label>
-              <button disabled={busy === source.id} class={btnPrimary}>
-                <Icon name={busy === source.id ? 'spinner' : 'plus'} />
-                {busy === source.id ? 'Añadiendo…' : 'Añadir canal'}
-              </button>
+      {#if actionError}
+        <p class="rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{actionError}</p>
+      {/if}
+
+      <div class="pt-4">
+        <button
+          type="submit"
+          disabled={saving}
+          class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-ink text-sm font-bold text-white transition hover:bg-body disabled:opacity-50"
+        >
+          {#if saving}<Icon name="spinner" class="h-4 w-4" />{/if}
+          <span>{saving ? 'Añadiendo…' : 'Añadir fuente'}</span>
+        </button>
+      </div>
+    </form>
+  </section>
+
+{:else if mode === 'detail' && selected}
+  <!-- Pantalla 05: Detalle de fuente -->
+  {@const st = sourceStatus(selected)}
+  <section class="mx-auto max-w-[460px] px-5 py-5 md:py-8">
+    <button class="inline-flex items-center gap-2 text-sm font-bold text-ink" onclick={() => (mode = 'list')}>
+      <Icon name="arrow-left" class="h-4 w-4" />
+      <span>Fuentes</span>
+    </button>
+
+    <h1 class="mt-6 text-[22px] font-bold text-ink">{selected.name}</h1>
+    <p class="mt-1 text-xs text-muted">
+      RSS · {selected.channels.length} {selected.channels.length === 1 ? 'canal' : 'canales'} · {st.label}
+    </p>
+
+    {#if st.kind === 'error'}
+      <div class="mt-5 rounded-md bg-warn-bg p-4">
+        <p class="text-[13px] font-bold text-ink">No se pudo actualizar</p>
+        <p class="mt-1 text-xs text-ink-2">
+          {st.errorText}{st.lastChecked ? ` · Último intento ${relTime(st.lastChecked)}.` : ''}
+        </p>
+      </div>
+    {/if}
+
+    {#if actionError}
+      <p class="mt-4 rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{actionError}</p>
+    {/if}
+
+    <div class="mt-6 space-y-3">
+      <button
+        disabled={busy}
+        onclick={() => onRetry(selected)}
+        class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-ink text-[13px] font-bold text-white transition hover:bg-body disabled:opacity-50"
+      >
+        {#if busy}<Icon name="spinner" class="h-4 w-4" />{/if}
+        <span>Reintentar ahora</span>
+      </button>
+
+      <button
+        onclick={() => { editing = !editing; editName = selected.name }}
+        class="flex h-12 w-full items-center justify-between rounded-md bg-surface px-4 text-[13px] text-ink transition hover:bg-line"
+      >
+        <span>Editar configuración</span>
+        <Icon name="chevron-right" class="h-4 w-4 text-muted" />
+      </button>
+
+      {#if editing}
+        <div class="space-y-4 rounded-md border border-line bg-canvas p-4">
+          <form onsubmit={(e) => onSaveEdit(e, selected)} class="space-y-3">
+            <label class="block">
+              <span class="mb-1 block text-[11px] font-bold text-muted">Nombre</span>
+              <input bind:value={editName} required class={inputCls} />
+            </label>
+            <button
+              type="submit"
+              disabled={busy}
+              class="h-10 rounded-md bg-ink px-4 text-xs font-bold text-white disabled:opacity-50"
+            >Guardar nombre</button>
+          </form>
+
+          <hr class="border-line" />
+
+          <div>
+            <p class="text-[11px] font-bold uppercase tracking-wide text-muted">Canales RSS</p>
+            <ul class="mt-2 divide-y divide-line">
+              {#each selected.channels as ch (ch.id)}
+                <li class="flex items-center justify-between gap-2 py-2 text-xs">
+                  <div class="min-w-0">
+                    <p class="truncate font-medium text-ink">{ch.name}</p>
+                    <p class="truncate text-muted">{ch.config.url}</p>
+                  </div>
+                  <button
+                    class="shrink-0 rounded p-1.5 text-error-ink hover:bg-error-bg"
+                    aria-label="Eliminar canal {ch.name}"
+                    onclick={() => removeChannel(ch.id)}
+                  >
+                    <Icon name="trash" class="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              {/each}
+            </ul>
+
+            <form onsubmit={(e) => onAddChannel(e, selected)} class="mt-3 space-y-2">
+              <input bind:value={chName} required placeholder="Nombre del canal (ej. Ciencia)" class={inputCls} />
+              <input bind:value={chUrl} type="url" required placeholder="https://…/feed.xml" class={inputCls} />
+              <button
+                type="submit"
+                disabled={busy}
+                class="h-10 rounded-md bg-surface px-4 text-xs font-bold text-ink hover:bg-line disabled:opacity-50"
+              >+ Añadir canal</button>
             </form>
-          {/if}
-        </li>
+          </div>
+        </div>
+      {/if}
+
+      <button
+        disabled={busy}
+        onclick={() => onTogglePause(selected)}
+        class="flex h-12 w-full items-center justify-between rounded-md bg-surface px-4 text-[13px] text-ink transition hover:bg-line disabled:opacity-50"
+      >
+        <span>{selected.enabled ? 'Pausar fuente' : 'Reanudar fuente'}</span>
+        <Icon name={selected.enabled ? 'pause' : 'play'} class="h-4 w-4 text-muted" />
+      </button>
+
+      <button
+        disabled={busy}
+        onclick={() => (mode = 'confirm-delete')}
+        class="flex h-12 w-full items-center justify-between rounded-md bg-error-bg px-4 text-[13px] font-bold text-error-ink transition hover:opacity-90 disabled:opacity-50"
+      >
+        <span>Eliminar fuente</span>
+        <Icon name="trash" class="h-4 w-4" />
+      </button>
+    </div>
+
+    <p class="mt-5 text-xs text-muted">
+      Antes de eliminar, se confirma.
+    </p>
+  </section>
+
+{:else if mode === 'confirm-delete' && selected}
+  <!-- Pantalla 10: Confirmar eliminación -->
+  <section class="mx-auto max-w-[420px] px-5 py-5 md:py-12">
+    <button class="inline-flex items-center gap-2 text-sm font-bold text-ink" onclick={() => (mode = 'detail')}>
+      <Icon name="arrow-left" class="h-4 w-4" />
+      <span>Fuentes</span>
+    </button>
+
+    <div class="mt-16 rounded-md bg-surface p-6 text-center">
+      <p class="text-3xl font-bold text-warn-ink" aria-hidden="true">!</p>
+      <h2 class="mt-4 text-xl font-bold text-ink">¿Eliminar esta fuente?</h2>
+      <p class="mt-2 text-[13px] text-ink-2">
+        Se eliminará <strong class="font-bold text-ink">{selected.name}</strong> junto con sus canales configurados.
+      </p>
+
+      {#if actionError}
+        <p class="mt-3 rounded-md bg-error-bg px-3 py-2 text-xs text-error-ink">{actionError}</p>
+      {/if}
+
+      <div class="mt-6 space-y-2.5">
+        <button
+          disabled={busy}
+          onclick={() => (mode = 'detail')}
+          class="h-11 w-full rounded-md bg-line text-[13px] font-bold text-ink transition hover:opacity-90"
+        >Cancelar</button>
+        <button
+          disabled={busy}
+          onclick={() => onDeleteConfirmed(selected)}
+          class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-error-bg text-[13px] font-bold text-error-ink transition hover:opacity-90 disabled:opacity-50"
+        >
+          {#if busy}<Icon name="spinner" class="h-4 w-4" />{/if}
+          <span>Eliminar fuente</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+{:else}
+  <!-- Pantallas 03 (móvil) y 06 (escritorio): Lista / Tabla de fuentes -->
+  <section class="flex flex-col">
+    <!-- Cabecera escritorio (80px) -->
+    <header class="hidden h-20 items-center justify-between border-b border-line px-8 md:flex">
+      <div>
+        <h1 class="text-2xl font-bold leading-tight text-ink">Fuentes</h1>
+        <p class="mt-0.5 text-[13px] text-muted">Gestiona de dónde llega tu información</p>
+      </div>
+      <button
+        onclick={openAdd}
+        class="inline-flex h-[42px] items-center gap-2 rounded-md bg-ink px-5 text-sm font-bold text-white transition hover:bg-body"
+      >
+        <Icon name="plus" class="h-4 w-4" />
+        <span>Añadir fuente</span>
+      </button>
+    </header>
+
+    <!-- Cabecera móvil -->
+    <header class="flex items-start justify-between px-5 pt-5 md:hidden">
+      <div>
+        <h1 class="text-2xl font-bold text-ink">Fuentes</h1>
+        <p class="mt-0.5 text-[13px] text-muted">
+          {sources.items.length} {sources.items.length === 1 ? 'fuente' : 'fuentes'}
+        </p>
+      </div>
+      <button
+        onclick={openAdd}
+        class="inline-flex h-11 items-center gap-1.5 rounded-md bg-ink px-4 text-xs font-bold text-white"
+      >
+        <Icon name="plus" class="h-3.5 w-3.5" />
+        <span>Añadir</span>
+      </button>
+    </header>
+
+    <div class="px-5 py-6 md:px-8">
+      {#if sources.error}
+        <p class="mb-4 rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{sources.error}</p>
+      {/if}
+
+      <p class="text-[11px] font-bold uppercase tracking-wide text-muted">
+        Tus fuentes · {sources.items.length}
+      </p>
+
+      {#if sources.loading && sources.items.length === 0}
+        <div class="mt-4 space-y-3"><Skeleton lines={3} /></div>
+      {:else if sources.items.length === 0}
+        <div class="mt-6 rounded-md border border-dashed border-line p-8 text-center">
+          <p class="text-sm font-medium text-ink">Aún no tienes fuentes</p>
+          <p class="mt-1 text-xs text-muted">Añade un feed RSS para empezar a recibir artículos.</p>
+          <button
+            onclick={openAdd}
+            class="mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-ink px-4 text-xs font-bold text-white"
+          >
+            <Icon name="plus" class="h-3.5 w-3.5" />
+            <span>Añadir fuente</span>
+          </button>
+        </div>
       {:else}
-        <li class="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">
-          Aún no tienes fuentes.
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</section>
+        <!-- Tabla escritorio -->
+        <div class="mt-4 hidden overflow-x-auto md:block">
+          <table class="w-full border-collapse text-left">
+            <thead>
+              <tr class="bg-surface text-[10px] font-bold uppercase tracking-wider text-muted">
+                <th class="px-4 py-3">Fuente</th>
+                <th class="px-4 py-3">Tipo</th>
+                <th class="px-4 py-3">Estado</th>
+                <th class="px-4 py-3">Última comprobación</th>
+                <th class="w-12 px-4 py-3 text-right"></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line text-[13px]">
+              {#each sources.items as s (s.id)}
+                {@const st = sourceStatus(s)}
+                <tr
+                  class="cursor-pointer transition hover:bg-canvas"
+                  onclick={() => openDetail(s)}
+                >
+                  <td class="px-4 py-4 font-bold text-ink">{s.name}</td>
+                  <td class="px-4 py-4 text-muted">RSS</td>
+                  <td class="px-4 py-4 {st.kind === 'error' ? 'text-warn-ink' : 'text-ink-2'}">{st.label}</td>
+                  <td class="px-4 py-4 text-muted">{relTime(st.lastChecked)}</td>
+                  <td class="px-4 py-4 text-right text-muted">
+                    <Icon name="more" class="ml-auto h-4 w-4" />
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Lista móvil -->
+        <ul class="mt-3 divide-y divide-line md:hidden">
+          {#each sources.items as s (s.id)}
+            {@const st = sourceStatus(s)}
+            <li>
+              <button
+                class="flex w-full items-center justify-between gap-3 py-4 text-left"
+                onclick={() => openDetail(s)}
+              >
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-bold text-ink">{s.name}</p>
+                  <p class="mt-0.5 text-[11px] {st.kind === 'error' ? 'text-warn-ink' : 'text-muted'}">
+                    RSS · {st.label.toLowerCase()}
+                    {#if st.lastChecked} · {relTime(st.lastChecked)}{/if}
+                  </p>
+                </div>
+                <Icon name="more" class="h-4 w-4 shrink-0 text-muted" />
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  </section>
+{/if}

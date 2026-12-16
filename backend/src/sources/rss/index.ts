@@ -91,3 +91,15 @@ class RssSource implements SourceAdapter {
 }
 
 export const RssAdapter = new RssSource()
+
+/** Prueba una URL RSS sin guardarla: devuelve el título del feed y una muestra de títulos. */
+export async function previewRss(rawUrl: string): Promise<{ title: string; items: { title: string; url?: string }[] }> {
+  const url = assertPublicUrl(rawUrl)
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const xml: any = XML.parse(await res.text())
+  if (!xml?.rss?.channel) throw new Error('No se detectó un feed RSS válido')
+  const title = str(xml.rss.channel.title) ?? ''
+  const items = parseRssItems(xml).slice(0, 3).map((i) => ({ title: i.title ?? '(sin título)', url: i.url }))
+  return { title, items }
+}

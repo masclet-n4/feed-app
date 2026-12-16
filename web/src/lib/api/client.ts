@@ -72,7 +72,26 @@ export const api = {
     return request<{ id: string; name: string }>('/api/sources', { method: 'POST', body: JSON.stringify(body) })
   },
 
+  patchSource(id: string, patch: { name?: string; website_url?: string; enabled?: boolean; archived?: boolean }) {
+    return request<SourceView>(`/api/sources/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+  },
+
+  previewSource(url: string) {
+    return request<{ title: string; items: { title: string; url?: string }[] }>('/api/sources/preview', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    })
+  },
+
+  retrySource(id: string) {
+    return request<{ checked: number; newItems: number }>(`/api/sources/${id}/retry`, { method: 'POST' })
+  },
+
   createChannel(sourceId: string, body: { name: string; type: 'rss'; config: { url: string } }) {
     return request<ChannelView>(`/api/sources/${sourceId}/channels`, { method: 'POST', body: JSON.stringify(body) })
+  },
+
+  patchChannel(id: string, patch: { name?: string; enabled?: boolean; archived?: boolean; config?: { url: string } }) {
+    return request<ChannelView>(`/api/channels/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
   },
 }

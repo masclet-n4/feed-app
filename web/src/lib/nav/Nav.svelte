@@ -1,24 +1,44 @@
 <script lang="ts">
   import { nav, go, VIEWS } from './nav.svelte'
+  import Icon, { type IconName } from '../ui/Icon.svelte'
+
+  const iconFor: Record<string, IconName> = {
+    bandeja: 'inbox',
+    guardados: 'star',
+    fuentes: 'sources',
+  }
 </script>
 
-<!-- Escritorio: sidebar. -->
-<nav class="hidden w-60 shrink-0 flex-col gap-1 border-r border-line bg-canvas p-4 md:flex">
-  <h1 class="mb-4 text-lg font-semibold text-ink">Feed</h1>
-  {#each VIEWS as v (v.id)}
-    <button
-      class="rounded-md px-3 py-2 text-left text-sm {nav.view === v.id ? 'bg-surface font-medium text-ink' : 'text-ink-2 hover:bg-surface'}"
-      onclick={() => go(v.id)}
-    >{v.label}</button>
-  {/each}
+<!-- Escritorio: sidebar 238px fiel al Figcraft. -->
+<nav class="hidden w-[238px] shrink-0 flex-col border-r border-line bg-canvas md:flex">
+  <div class="flex items-center gap-2.5 px-6 py-6">
+    <span class="h-7 w-7 shrink-0 rounded-md bg-ink" aria-hidden="true"></span>
+    <span class="text-lg font-bold tracking-tight text-ink">Feed</span>
+  </div>
+  <div class="mt-4 flex flex-col gap-1 px-4">
+    {#each VIEWS as v (v.id)}
+      {@const active = nav.view === v.id}
+      <button
+        class="flex items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm transition {active ? 'font-bold text-ink' : 'text-muted hover:bg-surface hover:text-ink'}"
+        onclick={() => go(v.id)}
+      >
+        <Icon name={iconFor[v.id]} class="h-4 w-4 shrink-0" />
+        <span>{v.label}</span>
+      </button>
+    {/each}
+  </div>
 </nav>
 
-<!-- Móvil: barra inferior fija. -->
-<nav class="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-white md:hidden">
+<!-- Móvil: barra inferior fija 74px. -->
+<nav class="fixed inset-x-0 bottom-0 z-20 flex h-[74px] border-t border-line bg-white md:hidden">
   {#each VIEWS as v (v.id)}
+    {@const active = nav.view === v.id}
     <button
-      class="flex-1 py-3 text-sm {nav.view === v.id ? 'font-medium text-ink' : 'text-muted'}"
+      class="flex flex-1 flex-col items-center justify-center gap-1 text-[11px] transition {active ? 'font-bold text-ink' : 'text-muted'}"
       onclick={() => go(v.id)}
-    >{v.label}</button>
+    >
+      <Icon name={iconFor[v.id]} class="h-4 w-4" />
+      <span>{v.label}</span>
+    </button>
   {/each}
 </nav>

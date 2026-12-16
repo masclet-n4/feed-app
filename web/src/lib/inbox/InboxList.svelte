@@ -1,89 +1,214 @@
 <script lang="ts">
-  import { inbox, markRead, markSaved } from './inbox.svelte'
-  import { nav } from '../nav/nav.svelte'
+  import { inbox, isRecent, recentCount, reloadInbox, markRead } from './inbox.svelte'
+  import { nav, go } from '../nav/nav.svelte'
   import { reader } from '../reader/reader.svelte'
+  import { sources } from '../sources/sources.svelte'
   import Skeleton from '../ui/Skeleton.svelte'
   import Icon from '../ui/Icon.svelte'
 
-  // Bandeja: todo, con los leídos atenuados (o ocultos si se pulsa el filtro). Guardados: solo los marcados.
-  const visible = $derived(
-    nav.view === 'guardados'
-      ? inbox.items.filter((i) => i.saved_at)
-      : inbox.hideRead ? inbox.items.filter((i) => !i.read_at) : inbox.items,
-  )
-  const readCount = $derived(inbox.items.filter((i) => i.read_at).length)
+  let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-  // PocketBase devuelve "2026-12-14 15:22:41.000Z". Date necesita "T" en vez del espacio.
-  const fmt = (s: string) => (s ? new Date(s.replace(' ', 'T')).toLocaleString('es-ES') : '')
+  const unreadCount = $derived(inbox.items.filter((i) => !i.read_at).length)
+  const newLast5Min = $derived(recentCount())
 
-  // Envuelve una acción para que un fallo llegue a la UI en vez de quedar como error sin capturar.
-  async function run(action: () => Promise<unknown>) {
-    try {
-      await action()
-    } catch (e) {
-      inbox.error = e instanceof Error ? e.message : 'Error desconocido'
+  // Tipos únicos presentes (o fallback básico) para el filtro Tipo.
+  const types = $derived([...new Set(inbox.items.map((i) => i.type).filter(Boolean))])
+
+  function relTime(s: string): string {
+    if (!s) return ''
+    const ms = Date.now() - new Date(s.replace(' ', 'T')).getTime()
+    const min = Math.max(0, Math.floor(ms / 60_000))
+    if (min < 1) return 'ahora'
+    if (min < 60) return `hace ${min} min`
+    const h = Math.floor(min / 60)
+    if (h < 24) return `hace ${h} h`
+    const d = Math.floor(h / 24)
+    return d === 1 ? 'ayer' : `hace ${d} d`
+  }
+
+  function onSearchInput(val: string) {
+    inbox.q = val
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(() => reloadInbox(nav.view), 300)
+  }
+
+  function setUnread(only: boolean) {
+    if (inbox.unreadOnly === only) return
+    inbox.unreadOnly = only
+    reloadInbox(nav.view)
+  }
+
+  function onSourceChange(val: string) {
+    inbox.sourceId = val
+    reloadInbox(nav.view)
+  }
+
+  function onTypeChange(val: string) {
+    inbox.type = val
+    reloadInbox(nav.view)
+  }
+
+  function openItem(item: (typeof inbox.items)[number]) {
+    reader.open(item)
+    if (!item.read_at) {
+      markRead(item.id, true).catch(() => {})
     }
   }
 
-  const btnGhost = 'inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-xs font-medium text-ink-2 transition hover:bg-surface disabled:opacity-50'
-  const btnRow = 'rounded-md border border-line px-3 py-1 text-sm text-ink-2 transition hover:bg-surface'
+  function goAddSource() {
+    sources.openAddOnMount = true
+    go('fuentes')
+  }
+
+  const hasFilters = $derived(Boolean(inbox.unreadOnly || inbox.sourceId || inbox.type || inbox.q.trim()))
 </script>
 
-{#if inbox.error}
-  <p class="mx-4 my-3 rounded-lg bg-error-bg px-3 py-2 text-sm text-error-ink">{inbox.error}</p>
-{/if}
+<div class="flex h-full flex-col bg-white">
+  <!-- Cabecera móvil (en escritorio la cabecera superior vive en App.svelte para abarcar lista + lector) -->
+  <div class="px-5 pt-4 md:hidden">
+    <h1 class="text-2xl font-bold text-ink">{nav.view === 'guardados' ? 'Guardados' : 'Bandeja'}</h1>
+    <p class="mt-0.5 text-xs text-muted">
+      {nav.view === 'guardados' ? `${inbox.totalItems} guardados` : `${unreadCount} sin leer`}
+    </p>
 
-{#if nav.view === 'bandeja' && inbox.items.length > 0}
-  <div class="flex items-center justify-between border-b border-line px-4 py-2 md:px-6">
-    <p class="text-xs text-muted">{readCount} leídas</p>
-    <button class={btnGhost} disabled={readCount === 0} onclick={() => (inbox.hideRead = !inbox.hideRead)}>
-      <Icon name={inbox.hideRead ? 'eye' : 'eye-off'} class="h-3.5 w-3.5" />
-      {inbox.hideRead ? 'Mostrar leídas' : 'Ocultar leídas'}
-    </button>
+    <!-- Buscador móvil -->
+    <label class="relative mt-4 block">
+      <Icon name="search" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+      <input
+        type="search"
+        value={inbox.q}
+        oninput={(e) => onSearchInput(e.currentTarget.value)}
+        placeholder="Buscar artículos…"
+        class="h-10 w-full rounded-md bg-surface pl-10 pr-3 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-ink/15"
+      />
+    </label>
   </div>
-{/if}
 
-{#if inbox.loading && inbox.items.length === 0}
-  <div class="space-y-4 p-4"><Skeleton lines={4} /></div>
-{/if}
+  <!-- Barra de filtros -->
+  <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 md:px-6">
+    {#if nav.view === 'bandeja'}
+      <button
+        class="h-9 rounded-md px-3.5 text-xs transition md:h-8 { !inbox.unreadOnly ? 'bg-line font-bold text-ink' : 'bg-surface text-ink-2 hover:bg-line/70' }"
+        onclick={() => setUnread(false)}
+      >Todo</button>
+      <button
+        class="h-9 rounded-md px-3.5 text-xs transition md:h-8 { inbox.unreadOnly ? 'bg-line font-bold text-ink' : 'bg-surface text-ink-2 hover:bg-line/70' }"
+        onclick={() => setUnread(true)}
+      >Sin leer</button>
+    {/if}
 
-<ul class="divide-y divide-line">
-  {#each visible as item (item.id)}
-    {@const image = item.media.find((m) => m.type === 'image')}
-    <li class="flex items-start gap-3 px-4 py-3 transition md:px-6 {item.read_at ? 'bg-canvas' : ''}">
-      <div class="flex min-w-0 flex-1 flex-col gap-1">
-        <small class="text-xs {item.read_at ? 'text-muted/70' : 'text-muted'}">
-          {item.source.name} · {item.channel.name} · {fmt(item.published_at)}
-          {#if item.read_at}<span class="ml-1 rounded bg-surface px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted">Leído</span>{/if}
-        </small>
-        <button
-          class="text-left font-medium hover:underline {item.read_at ? 'text-muted' : 'text-ink'}"
-          onclick={() => reader.open(item)}
-        >{item.title}</button>
-        {#if item.excerpt}
-          <p class="line-clamp-2 text-sm {item.read_at ? 'text-muted/70' : 'text-ink-2'}">{item.excerpt}</p>
-        {/if}
-        <div class="mt-1 flex gap-2">
-          <button class={btnRow} onclick={() => run(() => markRead(item.id, !item.read_at))}>
-            {item.read_at ? 'Sin leer' : 'Leído'}
-          </button>
-          <button class={btnRow} onclick={() => run(() => markSaved(item.id, !item.saved_at))}>
-            {item.saved_at ? 'Quitar' : 'Guardar'}
-          </button>
+    <select
+      aria-label="Filtrar por tipo"
+      value={inbox.type}
+      onchange={(e) => onTypeChange(e.currentTarget.value)}
+      class="h-9 rounded-md bg-surface px-2.5 text-xs text-ink-2 focus:outline-none md:h-8"
+    >
+      <option value="">Tipo ▾</option>
+      {#each types as t (t)}
+        <option value={t}>{t}</option>
+      {/each}
+    </select>
+
+    <select
+      aria-label="Filtrar por fuente"
+      value={inbox.sourceId}
+      onchange={(e) => onSourceChange(e.currentTarget.value)}
+      class="h-9 max-w-[160px] truncate rounded-md bg-surface px-2.5 text-xs text-ink-2 focus:outline-none md:h-8"
+    >
+      <option value="">Fuente ▾</option>
+      {#each sources.items as s (s.id)}
+        <option value={s.id}>{s.name}</option>
+      {/each}
+    </select>
+  </div>
+
+  <!-- Aviso de nuevos llegados en los últimos 5 min -->
+  {#if newLast5Min > 0 && nav.view === 'bandeja'}
+    <div class="mx-5 mt-3 rounded-md bg-surface px-3 py-2 text-[11px] text-ink-2 md:mx-6">
+      En los últimos 5 min han llegado <strong class="font-bold text-ink">{newLast5Min}</strong> {newLast5Min === 1 ? 'nuevo' : 'nuevos'}
+    </div>
+  {/if}
+
+  {#if inbox.error}
+    <p class="mx-5 mt-3 rounded-md bg-error-bg px-3 py-2 text-xs text-error-ink md:mx-6">{inbox.error}</p>
+  {/if}
+
+  <!-- Lista -->
+  <div class="flex-1 overflow-y-auto">
+    {#if inbox.loading && inbox.items.length === 0}
+      <div class="space-y-4 p-5"><Skeleton lines={4} /></div>
+    {:else if inbox.items.length === 0}
+      <!-- Estado vacío fiel a pantalla 08 -->
+      <div class="flex flex-col items-center justify-center px-6 py-16 text-center">
+        <div class="flex h-[88px] w-[88px] items-center justify-center rounded-full bg-surface text-muted">
+          <Icon name={nav.view === 'guardados' ? 'star' : 'inbox'} class="h-8 w-8" />
         </div>
+        <h2 class="mt-6 text-lg font-bold text-ink">
+          {#if hasFilters}
+            Sin resultados
+          {:else if nav.view === 'guardados'}
+            No tienes guardados
+          {:else}
+            Tu bandeja está vacía
+          {/if}
+        </h2>
+        <p class="mt-2 max-w-[300px] text-[13px] text-muted">
+          {#if hasFilters}
+            Prueba a limpiar la búsqueda o cambiar los filtros.
+          {:else if nav.view === 'guardados'}
+            Marca con estrella los artículos que quieras leer más tarde.
+          {:else}
+            Añade una fuente y lo nuevo aparecerá aquí. Puedes empezar con un feed RSS.
+          {/if}
+        </p>
+        {#if !hasFilters && nav.view === 'bandeja'}
+          <button
+            class="mt-6 inline-flex h-11 w-full max-w-[260px] items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm font-bold text-white transition hover:bg-body"
+            onclick={goAddSource}
+          >
+            <Icon name="plus" class="h-4 w-4" />
+            <span>Añadir fuente</span>
+          </button>
+        {/if}
       </div>
-      {#if image}
-        <img
-          src={image.url}
-          alt=""
-          loading="lazy"
-          referrerpolicy="no-referrer"
-          class="h-20 w-28 shrink-0 rounded-md bg-surface object-cover {item.read_at ? 'opacity-60' : ''}"
-          onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
-        />
-      {/if}
-    </li>
-  {:else}
-    <p class="p-4 text-sm text-muted">{nav.view === 'guardados' ? 'Nada guardado.' : 'Nada por aquí.'}</p>
-  {/each}
-</ul>
+    {:else}
+      <p class="hidden px-6 pt-4 pb-2 text-sm font-bold text-ink md:block">Lo más reciente</p>
+      <ul class="divide-y divide-line px-5 md:divide-y-0 md:px-3">
+        {#each inbox.items as item (item.id)}
+          {@const selected = reader.item?.id === item.id}
+          {@const recent = isRecent(item.id)}
+          <li>
+            <button
+              class="w-full py-3.5 text-left transition md:rounded-md md:px-4 md:py-3.5 {selected ? 'md:bg-surface' : 'md:hover:bg-canvas'}"
+              onclick={() => openItem(item)}
+            >
+              <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted md:text-[11px]">
+                {#if !item.read_at}
+                  <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-ink" aria-hidden="true"></span>
+                {/if}
+                <span class="truncate">
+                  {item.source.name} · {item.type || item.channel.name} · {relTime(item.published_at)}
+                </span>
+                {#if recent}
+                  <span class="ml-auto shrink-0 rounded bg-ink px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+                    Nuevo
+                  </span>
+                {/if}
+              </div>
+
+              <p class="mt-1.5 line-clamp-2 text-sm leading-snug md:text-[15px] {item.read_at ? 'font-normal text-ink-2' : 'font-bold text-ink'}">
+                {item.title}
+              </p>
+
+              {#if item.excerpt}
+                <p class="mt-1 line-clamp-1 text-[11px] text-muted md:text-xs">
+                  {item.excerpt}
+                </p>
+              {/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+</div>

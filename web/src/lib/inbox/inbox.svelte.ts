@@ -2,25 +2,58 @@ import { api } from '../api/client'
 import type { InfoQuery, ItemView } from '../api/types'
 import type { View } from '../nav/nav.svelte'
 
-// Estado de la bandeja. Un objeto con propiedades reactivas: los componentes leen inbox.items y se actualizan solos.
+const RECENT_WINDOW_MS = 5 * 60 * 1000
+
+// Estado de la bandeja + filtros (todo via API para poder buscar más allá de la página cargada).
 export const inbox = $state({
-  // Oculta las leídas de la bandeja (solo en pantalla; no toca los datos).
-  hideRead: false,
+  unreadOnly: false,
+  sourceId: '',
+  type: '',
+  q: '',
   items: [] as ItemView[],
   totalItems: 0,
   page: 1,
   loading: false,
   error: '',
+  // IDs llegados por SSE en los últimos 5 minutos (id -> timestamp ms).
+  recentArrivals: {} as Record<string, number>,
 })
 
-// Guardados muestra los marcados; Bandeja, los no leídos.
-// Bandeja: todo lo reciente (los leídos se quedan, atenuados). Guardados: los marcados.
-const queryFor = (view: View): InfoQuery => (view === 'guardados' ? { saved: true } : {})
+/** Registra un item llegado por SSE y purga los mayores de 5 min. */
+export function recordArrival(id?: string) {
+  const now = Date.now()
+  const next: Record<string, number> = {}
+  for (const [k, ts] of Object.entries(inbox.recentArrivals)) {
+    if (now - ts < RECENT_WINDOW_MS) next[k] = ts
+  }
+  if (id) next[id] = now
+  inbox.recentArrivals = next
+}
 
-// Recarga la pestaña activa.
+export function isRecent(id: string): boolean {
+  const ts = inbox.recentArrivals[id]
+  return ts !== undefined && Date.now() - ts < RECENT_WINDOW_MS
+}
+
+export function recentCount(): number {
+  const now = Date.now()
+  return Object.values(inbox.recentArrivals).filter((ts) => now - ts < RECENT_WINDOW_MS).length
+}
+
+const queryFor = (view: View): InfoQuery => {
+  const q: InfoQuery = {}
+  if (view === 'guardados') q.saved = true
+  if (view === 'bandeja' && inbox.unreadOnly) q.unread = true
+  if (inbox.sourceId) q.source = inbox.sourceId
+  if (inbox.type) q.type = inbox.type
+  if (inbox.q.trim()) q.q = inbox.q.trim()
+  return q
+}
+
+// Recarga la pestaña activa aplicando los filtros actuales.
 export const reloadInbox = (view: View) => loadInbox(queryFor(view))
 
-export async function loadInbox(query: InfoQuery = { unread: true }) {
+export async function loadInbox(query: InfoQuery = {}) {
   inbox.loading = true
   inbox.error = ''
   try {
@@ -35,7 +68,6 @@ export async function loadInbox(query: InfoQuery = { unread: true }) {
   }
 }
 
-// Actualiza un item en la lista local con el estado que devuelve el servidor.
 function applyState(id: string, state: { read_at: string; saved_at: string }) {
   inbox.items = inbox.items.map((it) =>
     it.id === id ? { ...it, read_at: state.read_at, saved_at: state.saved_at } : it,
@@ -53,4 +85,3 @@ export async function markSaved(id: string, saved: boolean) {
   applyState(id, state)
   return state
 }
-

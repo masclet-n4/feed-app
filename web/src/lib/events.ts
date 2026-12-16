@@ -1,4 +1,4 @@
-import { reloadInbox } from './inbox/inbox.svelte'
+import { recordArrival, reloadInbox } from './inbox/inbox.svelte'
 import { nav } from './nav/nav.svelte'
 
 // Un ciclo de polling puede guardar muchos items seguidos. Esperamos a que pare para recargar una sola vez.
@@ -13,13 +13,18 @@ export function connectEvents() {
     timer = setTimeout(() => reloadInbox(nav.view), DEBOUNCE_MS)
   }
 
-  // El servidor manda "event: info.created". onmessage no lo recibe: hay que escucharlo por su nombre.
-  source.addEventListener('info.created', reload)
+  source.addEventListener('info.created', (ev) => {
+    try {
+      const data = JSON.parse((ev as MessageEvent).data) as { id?: string }
+      recordArrival(data?.id)
+    } catch {
+      recordArrival()
+    }
+    reload()
+  })
 
-  // Si la conexión se cae, EventSource reconecta solo y dispara "open". Recargamos por si se perdió algún aviso.
   source.addEventListener('open', reload)
 
-  // Función de limpieza: cierra la conexión y cancela un recargo pendiente.
   return () => {
     clearTimeout(timer)
     source.close()

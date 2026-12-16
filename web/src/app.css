@@ -2,9 +2,12 @@
 
 /* Paleta extraída del figcraft (zinc + acentos de aviso). */
 @theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --color-ink: #18181b;
+  --color-body: #27272a;
   --color-ink-2: #52525b;
   --color-muted: #71717a;
+  --color-input: #d4d4d8;
   --color-line: #e4e4e7;
   --color-surface: #f4f4f5;
   --color-canvas: #fafafa;
@@ -16,6 +19,6 @@
 
 @layer base {
   body {
-    @apply bg-white text-ink antialiased;
+    @apply bg-white font-sans text-ink antialiased;
   }
 }

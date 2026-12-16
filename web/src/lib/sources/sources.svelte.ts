@@ -3,7 +3,13 @@ import { reloadInbox } from '../inbox/inbox.svelte'
 import { nav } from '../nav/nav.svelte'
 import type { SourceView } from '../api/types'
 
-export const sources = $state({ items: [] as SourceView[], loading: false, error: '' })
+export const sources = $state({
+  items: [] as SourceView[],
+  loading: false,
+  error: '',
+  // Permite abrir directamente el flujo "Añadir fuente" al navegar desde el estado vacío de Bandeja.
+  openAddOnMount: false,
+})
 
 export async function loadSources() {
   sources.loading = true
@@ -17,14 +23,27 @@ export async function loadSources() {
   }
 }
 
-// Medio + canal RSS en dos peticiones: el medio no lleva URL (plan: la URL va en el canal).
 export async function addSourceWithFeed(name: string, url: string) {
   const source = await api.createSource({ name })
   await api.createChannel(source.id, { name: 'Portada', type: 'rss', config: { url } })
   await loadSources()
 }
 
-// Borrar un medio o canal también borra sus noticias: recargamos la bandeja.
+export async function updateSource(id: string, patch: { name?: string; enabled?: boolean }) {
+  await api.patchSource(id, patch)
+  await loadSources()
+}
+
+export async function retrySource(id: string) {
+  const res = await api.retrySource(id)
+  await Promise.all([loadSources(), reloadInbox(nav.view)])
+  return res
+}
+
+export async function previewSource(url: string) {
+  return api.previewSource(url)
+}
+
 export async function removeSource(id: string) {
   await api.deleteSource(id)
   await Promise.all([loadSources(), reloadInbox(nav.view)])
@@ -35,7 +54,6 @@ export async function removeChannel(id: string) {
   await Promise.all([loadSources(), reloadInbox(nav.view)])
 }
 
-// Alta de un canal RSS dentro de un medio existente.
 export async function addChannelTo(sourceId: string, name: string, url: string) {
   await api.createChannel(sourceId, { name, type: 'rss', config: { url } })
   await loadSources()

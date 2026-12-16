@@ -11,6 +11,8 @@ import { setInfoState } from '../services/info-state'
 import { deleteChannel, deleteSource } from '../services/delete-feed'
 import { parseChannelInput, parseChannelPatch, parseInfoPatch, parseInfoQuery, parseSourceInput, parseSourcePatch, readJson } from '../validation'
 import { onEvent } from '../events'
+import { previewRss } from '../sources/rss'
+import { pollChannel } from '../services/start-polling'
 // Convierte cualquier excepción en JSON { error: { code, message, details? } }; las internas se registran y no se detallan.
 const withErrors = (handler: (req: BunRequest) => Promise<Response>) => async (req: BunRequest) => {
   try {
@@ -47,6 +49,29 @@ export default (feedRepository: FeedRepository) => ({
       const ok = await updateSource(feedRepository, id, patch)
       return Response.json(ok)
     })
+  },
+  '/api/sources/preview': {
+    POST: withErrors(async (req) => {
+      const body = await readJson(req) as { url?: unknown }
+      if (typeof body?.url !== 'string' || !body.url.trim()) {
+        throw new AppError(400, 'validation', 'url es obligatoria')
+      }
+      try {
+        return Response.json(await previewRss(body.url.trim()))
+      } catch (e) {
+        if (e instanceof AppError) throw e
+        throw new AppError(422, 'feed_invalid', e instanceof Error ? e.message : 'No se pudo leer el feed')
+      }
+    }),
+  },
+  '/api/sources/:id/retry': {
+    POST: withErrors(async (req) => {
+      const id = req.params.id as string
+      const channels = (await feedRepository.getChannels()).filter((c) => c.source === id)
+      let newItems = 0
+      for (const ch of channels) newItems += (await pollChannel(feedRepository, ch)).length
+      return Response.json({ checked: channels.length, newItems })
+    }),
   },
   '/api/sources/:id/channels': {
     POST: withErrors(async (req) => {
