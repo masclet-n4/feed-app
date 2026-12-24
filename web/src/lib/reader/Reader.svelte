@@ -95,7 +95,7 @@
         </h1>
 
         <p class="mt-3 text-xs text-muted md:text-[13px]">
-          {item.channel.name}
+          {item.channel.name} · ID: {item.id}
         </p>
 
         <!-- Acciones en escritorio -->

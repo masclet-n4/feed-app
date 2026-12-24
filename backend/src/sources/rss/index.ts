@@ -2,7 +2,7 @@ import { XML } from 'bun'
 import type { ItemDraft, PollResult, SourceAdapter } from '../source-adapter'
 import type { FeedChannel } from '../../types/feed'
 import { assertPublicUrl } from '../../validation'
-import { stripTags } from '../../sanitize'
+import { decodeEntities, stripTags } from '../../sanitize'
 
 const TIMEOUT_MS = 15_000
 
@@ -45,12 +45,14 @@ export const parseRssItems = (xml: any): ItemDraft[] =>
   asArray<any>(xml?.rss?.channel?.item).flatMap((i) => {
     const external_id = guidOf(i.guid) ?? str(i.link)
     if (!external_id) return []
+    const title = str(i.title)
+    const description = str(i.description)
     return [{
       external_id,
       url: str(i.link),
-      title: str(i.title) ?? '(sin título)',
-      excerpt: str(i.description) ? stripTags(str(i.description)!) : null,
-      content: str(i['content:encoded']) ?? str(i.description),
+      title: title ? decodeEntities(title) : '(sin título)',
+      excerpt: description ? stripTags(decodeEntities(description)) : null,
+      content: str(i['content:encoded']),
       published_at: toIso(str(i.pubDate)),
       media: mediaOf(i),
     }]

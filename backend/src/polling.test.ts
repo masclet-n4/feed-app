@@ -69,9 +69,13 @@ test('si un item no se guarda, no avanza los validadores (el 304 no reintentarí
   expect(statuses[0]?.last_error).toBe('1 items no guardados')
 })
 
-test('excerpt usa description aunque no haya content:encoded', () => {
-  const xml = { rss: { channel: { item: { guid: 'g2', title: 'Dos', description: 'Resumen corto' } } } }
-  expect(parseRssItems(xml)[0]).toMatchObject({ excerpt: 'Resumen corto', content: 'Resumen corto' })
+test('excerpt usa description aunque no haya content:encoded y decodifica entidades RSS', () => {
+  const xml = { rss: { channel: { item: { guid: 'g2', title: '&quot;Dos&quot;', description: 'Fuentes dicen &amp;quot;hola&amp;quot; &#8212; fin' } } } }
+  expect(parseRssItems(xml)[0]).toMatchObject({
+    title: '"Dos"',
+    excerpt: 'Fuentes dicen "hola" — fin',
+    content: undefined,
+  })
 })
 
 test('media: media:content (varios), thumbnail y enclosure, sin duplicados ni URLs no http', () => {

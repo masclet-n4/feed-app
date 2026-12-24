@@ -45,5 +45,16 @@ export const sanitizeHtml = (html: string): Promise<string> =>
     .transform(new Response(html))
     .text()
 
+// Decode entities found in RSS CDATA (which XML.parse correctly leaves untouched).
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+export const decodeEntities = (text: string) => {
+  const decode = (value: string) => value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
+    if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? entity
+    const n = code[1]?.toLowerCase() === 'x' ? Number.parseInt(code.slice(2), 16) : Number.parseInt(code.slice(1), 10)
+    return Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\uFFFD'
+  })
+  return decode(decode(text))
+}
+
 // Texto plano para el extracto de la lista: quita etiquetas y normaliza espacios.
-export const stripTags = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+export const stripTags = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
