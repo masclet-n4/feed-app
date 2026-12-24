@@ -7,6 +7,7 @@ const DEBOUNCE_MS = 500
 export function connectEvents() {
   const source = new EventSource('/api/events')
   let timer: ReturnType<typeof setTimeout> | undefined
+  let opened = false
 
   const reload = () => {
     clearTimeout(timer)
@@ -23,7 +24,10 @@ export function connectEvents() {
     reload()
   })
 
-  source.addEventListener('open', reload)
+  source.addEventListener('open', () => {
+    if (opened) reload()
+    opened = true
+  })
 
   return () => {
     clearTimeout(timer)

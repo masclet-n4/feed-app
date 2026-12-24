@@ -11,6 +11,8 @@ if (!email || !password) throw new Error('POCKETBASE_EMAIL and POCKETBASE_PASSWO
 export const pb = new PocketBase(url)
 pb.autoCancellation(false)
 
+const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000
+
 const tokenExpiresSoon = () => {
   try {
     const parts = pb.authStore.token.split('.')
@@ -47,14 +49,19 @@ const verifySession = async () => {
 }
 
 let pendingVerification: Promise<void> | undefined
+let lastVerifiedAt = 0
 const ensureSession = () => {
+  if (!tokenExpiresSoon() && Date.now() - lastVerifiedAt < SESSION_CHECK_INTERVAL_MS) return Promise.resolve()
   if (!pendingVerification) {
-    pendingVerification = verifySession().finally(() => { pendingVerification = undefined })
+    pendingVerification = verifySession()
+      .then(() => { lastVerifiedAt = Date.now() })
+      .finally(() => { pendingVerification = undefined })
   }
   return pendingVerification
 }
 
 await login()
+lastVerifiedAt = Date.now()
 
 pb.beforeSend = async (requestUrl, options) => {
   if (requestUrl.endsWith('/api/collections/service_accounts/auth-with-password') ||

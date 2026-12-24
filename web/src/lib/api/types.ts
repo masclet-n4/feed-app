@@ -1,14 +1,5 @@
 // Formas que devuelve la API del backend. Copia manual: el plan no comparte paquete de contratos.
 
-/** Error que devuelve la API: { error: { code, message, details? } }. */
-export interface ApiErrorBody {
-  error: {
-    code: string
-    message: string
-    details?: unknown
-  }
-}
-
 /** Item de la bandeja (GET /api/info). Sin contenido completo. */
 export interface ItemView {
   id: string

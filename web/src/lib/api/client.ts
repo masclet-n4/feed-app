@@ -1,14 +1,9 @@
-import type { ApiErrorBody, ChannelView, InfoDetail, InfoPage, InfoPatch, InfoQuery, InfoState, SourceView } from './types'
+import type { ChannelView, InfoDetail, InfoPage, InfoPatch, InfoQuery, InfoState, SourceView } from './types'
 
-// Error con el código de la API, para que la UI pueda decidir qué mostrar.
+// Mantiene intacto el body que devolvió el backend/PocketBase para mostrarlo tal cual.
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-    message: string,
-    public details?: unknown,
-  ) {
-    super(message)
+  constructor(public status: number, rawBody: string) {
+    super(rawBody || `HTTP ${status}`)
   }
 }
 
@@ -18,16 +13,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { 'Content-Type': 'application/json', ...init?.headers },
   })
 
-  if (!res.ok) {
-    // La API devuelve { error: { code, message, details? } }. Si no es JSON (ej. proxy caído), cae al status.
-    const body = (await res.json().catch(() => null)) as ApiErrorBody | null
-    throw new ApiError(
-      res.status,
-      body?.error.code ?? 'http',
-      body?.error.message ?? `HTTP ${res.status}`,
-      body?.error.details,
-    )
-  }
+  if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => ''))
 
   // 204 (borrado) no trae cuerpo.
   if (res.status === 204) return undefined as T

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
+import { ClientResponseError } from 'pocketbase'
 import { parseRssItems } from './sources/rss'
 import { pollChannel } from './services/start-polling'
-import type { FeedRepository, ChannelStatus } from './database/feed-repository'
+import { collectExternalIds, type FeedRepository, type ChannelStatus } from './database/feed-repository'
 import type { FeedChannel, FeedInfoDraft } from './types/feed'
 
 const channel = { id: 'c1', name: 'Portada', type: 'rss' } as FeedChannel
@@ -20,6 +21,16 @@ const fakeRepo = (known: string[] = []) => {
 
 const adapterReturning = (items: { external_id: string }[], validators?: { etag?: string }) =>
   ({ poll: async () => ({ items: items as any, validators }) })
+
+test('recoge ids de todas las páginas del histórico', async () => {
+  const pages: number[] = []
+  const ids = await collectExternalIds(async (page) => {
+    pages.push(page)
+    return { items: [{ external_id: `id-${page}` }], totalPages: 2 }
+  })
+  expect([...ids]).toEqual(['id-1', 'id-2'])
+  expect(pages).toEqual([1, 2])
+})
 
 test('no guarda items ya conocidos ni repetidos dentro del mismo lote', async () => {
   const { repo, saved } = fakeRepo(['a'])
@@ -40,6 +51,18 @@ test('guarda los validadores que devuelve el adaptador', async () => {
   const { repo, statuses } = fakeRepo()
   await pollChannel(repo, channel, adapterReturning([], { etag: '"v2"' }))
   expect(statuses[0]).toMatchObject({ etag: '"v2"', last_error: '' })
+})
+
+test('preserva el body original de PocketBase en el error del canal', async () => {
+  const { repo, statuses } = fakeRepo()
+  const response = {
+    status: 400,
+    message: 'Failed to create record.',
+    data: { external_id: { code: 'validation_max_length', message: 'Must be shorter than 255 characters.' } },
+  }
+  repo.saveInfo = async () => { throw new ClientResponseError({ status: 400, response }) }
+  await pollChannel(repo, channel, adapterReturning([{ external_id: 'broken' }]))
+  expect(statuses[0]?.last_error).toBe(JSON.stringify(response))
 })
 
 test('normaliza RSS: item único, guid como objeto, fecha inválida, sin id', () => {
@@ -66,7 +89,7 @@ test('si un item no se guarda, no avanza los validadores (el 304 no reintentarí
   } as unknown as FeedRepository
   await pollChannel(repo, channel, adapterReturning([{ external_id: 'a' }, { external_id: 'b' }], { etag: '"v2"' }))
   expect(statuses[0]?.etag).toBeUndefined()
-  expect(statuses[0]?.last_error).toBe('1 items no guardados')
+  expect(statuses[0]?.last_error).toBe('PB caído')
 })
 
 test('excerpt usa description aunque no haya content:encoded y decodifica entidades RSS', () => {

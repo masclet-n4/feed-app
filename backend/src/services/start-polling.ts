@@ -1,10 +1,10 @@
+import { ClientResponseError } from 'pocketbase'
 import type { ChannelStatus, FeedRepository } from '../database/feed-repository'
 import type { FeedChannel, FeedChannelType } from '../types/feed'
 import type { SourceAdapter } from '../sources/source-adapter'
 import { RssAdapter } from '../sources/rss'
 import { emitEvent } from '../events'
 import { log } from '../log'
-import { AppError } from '../errors'
 
 const ADAPTER_MAP = {
   rss: RssAdapter,
@@ -13,7 +13,9 @@ const ADAPTER_MAP = {
 const INTERVAL_MS = 5 * 60 * 1000
 const MAX_ERROR_LEN = 500
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, MAX_ERROR_LEN)
+const errorText = (e: unknown) => e instanceof ClientResponseError
+  ? JSON.stringify(e.response)
+  : (e instanceof Error ? e.message : String(e)).slice(0, MAX_ERROR_LEN)
 
 /** Consulta un canal. Nunca lanza: el error queda en last_error y el resto de canales sigue. */
 export async function pollChannel(repo: FeedRepository, channel: FeedChannel, adapter?: SourceAdapter): Promise<string[]> {
@@ -25,6 +27,7 @@ export async function pollChannel(repo: FeedRepository, channel: FeedChannel, ad
     const known = await repo.getExternalIds(channel.id)
     const seen = new Set<string>()
     let failed = 0
+    let firstSaveError = ''
     for (const item of result.items) {
       if (known.has(item.external_id) || seen.has(item.external_id)) continue
       seen.add(item.external_id)
@@ -34,11 +37,12 @@ export async function pollChannel(repo: FeedRepository, channel: FeedChannel, ad
         emitEvent('info.created', {id: saved.id})
       } catch (e) {
         failed++
-        // details trae { campo: motivo } cuando PocketBase rechaza un campo concreto.
-        log('error', 'item no guardado', { ...where, external_id: item.external_id, error: errorText(e), details: e instanceof AppError ? e.details : undefined })
+        const error = errorText(e)
+        firstSaveError ||= error
+        log('error', 'item no guardado', { ...where, external_id: item.external_id, error })
       }
     }
-    if (failed) status.last_error = `${failed} items no guardados`
+    if (failed) status.last_error = firstSaveError
     // Con algún item fallido no avanzamos validadores: el 304 de la próxima vez no reintentaría esos items.
     if (!failed) Object.assign(status, result.validators)
   } catch (e) {

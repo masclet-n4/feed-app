@@ -1,24 +1,8 @@
 
 import { pb } from './client'
-import { ClientResponseError } from 'pocketbase'
-import type { ChannelPatch, ChannelStatus, FeedInfoRecord, FeedRepository, InfoStatePatch } from '../feed-repository'
+import { collectExternalIds, type ChannelPatch, type ChannelStatus, type FeedInfoRecord, type FeedRepository, type InfoStatePatch } from '../feed-repository'
 import type { FeedChannel, FeedInfo, FeedInfoDraft, FeedSource, InfoQuery } from '../../types/feed'
 import { AppError } from '../../errors'
-
-// Traduce los 404/400 de PocketBase a errores de aplicación; el resto sigue siendo 500 interno.
-const run = async <T>(fn: () => Promise<T>): Promise<T> => {
-  try {
-    return await fn()
-  } catch (e) {
-    if (e instanceof ClientResponseError && e.status === 404) throw new AppError(404, 'not_found', 'Registro no encontrado')
-    if (e instanceof ClientResponseError && e.status === 400) {
-      const data = (e.response?.data ?? {}) as Record<string, { message?: string }>
-      const details = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v?.message ?? 'no válido']))
-      throw new AppError(400, 'validation_failed', 'PocketBase rechazó los datos', details)
-    }
-    throw e
-  }
-}
 
 // Medios y canales no archivados. != true porque archived puede estar vacío en registros antiguos.
 const NOT_ARCHIVED = 'feed_channel.archived != true && feed_channel.source.archived != true'
@@ -47,18 +31,15 @@ class PocketBaseFeed implements FeedRepository {
   }
 
   saveInfo(info: FeedInfoDraft) {
-    return run(() => this.infoCollection.create(info, { requestKey: info.external_id }))
+    return this.infoCollection.create(info, { requestKey: info.external_id })
   }
 
-  // ponytail: solo los 1000 más recientes; un canal con más histórico puede reinsertar items antiguos. Paginar si pasa.
-  async getExternalIds(channelId: string): Promise<Set<string>> {
-    const record = await this.infoCollection.getList(1, 1000, {
+  getExternalIds(channelId: string): Promise<Set<string>> {
+    return collectExternalIds((page) => this.infoCollection.getList<{ external_id: string }>(page, 1000, {
       filter: pb.filter('feed_channel = {:c}', { c: channelId }),
       sort: '-published_at',
       fields: 'external_id',
-    })
-
-    return new Set(record.items.map((i) => i.external_id))
+    }))
   }
 
   listInfo(q: InfoQuery) {
@@ -72,35 +53,36 @@ class PocketBaseFeed implements FeedRepository {
     if (q.type) filters.push(pb.filter('type = {:t}', { t: q.type }))
     if (q.q) filters.push(pb.filter('(title ~ {:q} || excerpt ~ {:q})', { q: q.q }))
     // ponytail: desempate por id; created no se puede ordenar en este PocketBase
-    return run(() => this.infoCollection.getList<FeedInfoRecord>(q.page, q.perPage, {
+    return this.infoCollection.getList<FeedInfoRecord>(q.page, q.perPage, {
       ...(filters.length ? { filter: filters.join(' && ') } : {}),
       sort: '-published_at,-id',
       expand: 'feed_channel,feed_channel.source',
-    }))
+      fields: 'id,title,url,excerpt,type,published_at,read_at,saved_at,media,feed_channel,expand.feed_channel.id,expand.feed_channel.name,expand.feed_channel.expand.source.id,expand.feed_channel.expand.source.name',
+    })
   }
 
   createSource(source: Partial<FeedSource>) {
-    return run(() => this.sourcesCollection.create<FeedSource>(source))
+    return this.sourcesCollection.create<FeedSource>(source)
   }
 
   updateSource(id: string, patch: Partial<FeedSource>) {
-    return run(() => this.sourcesCollection.update<FeedSource>(id, patch))
+    return this.sourcesCollection.update<FeedSource>(id, patch)
   }
 
   getInfo(id: string) {
-    return run(() => this.infoCollection.getOne<FeedInfoRecord>(id, { expand: 'feed_channel,feed_channel.source' }))
+    return this.infoCollection.getOne<FeedInfoRecord>(id, { expand: 'feed_channel,feed_channel.source' })
   }
 
   updateInfo(id: string, patch: InfoStatePatch) {
-    return run(() => this.infoCollection.update<FeedInfo>(id, patch))
+    return this.infoCollection.update<FeedInfo>(id, patch)
   }
 
   updateChannel(id: string, patch: ChannelPatch) {
-    return run(() => this.channelsCollection.update<FeedChannel>(id, patch))
+    return this.channelsCollection.update<FeedChannel>(id, patch)
   }
 
   updateChannelStatus(id: string, status: ChannelStatus) {
-    return run(() => this.channelsCollection.update<FeedChannel>(id, status))
+    return this.channelsCollection.update<FeedChannel>(id, status)
   }
 
   // ponytail: borra noticias de una en una; bien para uso personal, batch delete si un canal tiene miles.
@@ -113,27 +95,27 @@ class PocketBaseFeed implements FeedRepository {
       if (!batch.items.length) break
       for (const i of batch.items) await this.infoCollection.delete(i.id)
     }
-    await run(() => this.channelsCollection.delete(id))
+    await this.channelsCollection.delete(id)
   }
 
   async deleteSource(id: string) {
     for (const c of await this.getChannelsBySourceId(id)) await this.deleteChannel(c.id)
-    await run(() => this.sourcesCollection.delete(id))
+    await this.sourcesCollection.delete(id)
   }
 
   async createChannel(sourceId: string, channel: Partial<FeedChannel>) {
     // ponytail: check-then-create, racy under concurrent requests; unique index on config.url if it matters
-    const existing = await run(() => this.channelsCollection.getList(1, 1, {
+    const existing = await this.channelsCollection.getList(1, 1, {
       filter: pb.filter('config.url = {:url}', { url: channel.config?.url }),
-    }))
+    })
     if (existing.totalItems) throw new AppError(409, 'duplicate', 'Ya existe un canal con esa URL')
     // source va después del spread para que el body no pueda cambiar el medio de la URL
-    return run(() => this.channelsCollection.create<FeedChannel>({
+    return this.channelsCollection.create<FeedChannel>({
       enabled: true,
       archived: false,
       ...channel,
       source: sourceId,
-    }))
+    })
   }
 }
 

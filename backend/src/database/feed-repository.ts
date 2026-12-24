@@ -14,6 +14,17 @@ export type FeedInfoRecord = FeedInfo & {
   expand?: { feed_channel?: FeedChannel & { expand?: { source?: FeedSource } } }
 }
 
+export async function collectExternalIds(
+  fetchPage: (page: number) => Promise<{ items: { external_id: string }[]; totalPages: number }>,
+): Promise<Set<string>> {
+  const ids = new Set<string>()
+  for (let page = 1; ; page++) {
+    const result = await fetchPage(page)
+    for (const item of result.items) ids.add(item.external_id)
+    if (page >= result.totalPages) return ids
+  }
+}
+
 export interface FeedRepository {
   getSources(): Promise<FeedSource[]>
   /** Solo canales activos cuyo medio también está activo y no archivado. */

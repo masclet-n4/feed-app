@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import {
-    sources, loadSources, addSourceWithFeed, addChannelTo, removeSource, removeChannel,
+    sources, addSourceWithFeed, addChannelTo, removeSource, removeChannel,
     updateSource, retrySource, previewSource,
   } from './sources.svelte'
   import type { SourceView } from '../api/types'
@@ -32,7 +32,6 @@
   const selected = $derived(sources.items.find((s) => s.id === selectedId) ?? null)
 
   onMount(() => {
-    loadSources()
     if (sources.openAddOnMount) {
       sources.openAddOnMount = false
       openAdd()
@@ -55,7 +54,7 @@
     const errCh = s.channels.find((c) => c.last_error)
     const lastChecked = s.channels.map((c) => c.last_checked_at).filter(Boolean).sort().at(-1) ?? ''
     if (!s.enabled || s.archived) return { label: 'Pausada', kind: 'paused', errorText: '', lastChecked }
-    if (errCh) return { label: `Error · ${errCh.last_error.slice(0, 24)}`, kind: 'error', errorText: errCh.last_error, lastChecked }
+    if (errCh) return { label: 'Error', kind: 'error', errorText: errCh.last_error, lastChecked }
     return { label: 'Activa', kind: 'ok', errorText: '', lastChecked }
   }
 
@@ -282,9 +281,8 @@
     {#if st.kind === 'error'}
       <div class="mt-5 rounded-md bg-warn-bg p-4">
         <p class="text-[13px] font-bold text-ink">No se pudo actualizar</p>
-        <p class="mt-1 text-xs text-ink-2">
-          {st.errorText}{st.lastChecked ? ` · Último intento ${relTime(st.lastChecked)}.` : ''}
-        </p>
+        <pre class="mt-1 whitespace-pre-wrap break-words text-xs text-ink-2">{st.errorText}</pre>
+        {#if st.lastChecked}<p class="mt-1 text-xs text-muted">Último intento {relTime(st.lastChecked)}.</p>{/if}
       </div>
     {/if}
 

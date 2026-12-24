@@ -1,4 +1,5 @@
 import type { BunRequest } from 'bun'
+import { ClientResponseError } from 'pocketbase'
 import type { FeedRepository } from '../database/feed-repository'
 import { AppError } from '../errors'
 import { getSources } from '../services/get-sources'
@@ -20,6 +21,9 @@ const withErrors = (handler: (req: BunRequest) => Promise<Response>) => async (r
   } catch (e) {
     if (e instanceof AppError) {
       return Response.json({ error: { code: e.code, message: e.message, details: e.details } }, { status: e.status })
+    }
+    if (e instanceof ClientResponseError && e.status >= 400) {
+      return Response.json(e.response, { status: e.status })
     }
     console.error('[api]', req.method, new URL(req.url).pathname, e)
     return Response.json({ error: { code: 'internal', message: 'Error interno' } }, { status: 500 })

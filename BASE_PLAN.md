@@ -85,7 +85,7 @@ Una fila por item, relacionada con el canal RSS que lo entregó:
 
 Rutas iniciales; el formato de los registros devueltos será JSON normalizado y no incluirá credenciales ni objetos administrativos de PocketBase. Hoy `POST` devuelve el registro crudo de PocketBase (con `collectionId`, etc.): pendiente normalizar.
 
-Errores: `{ "error": { "code", "message", "details"? } }` con el status correspondiente. Códigos: `invalid_json`, `validation_failed`, `duplicate`, `not_found`, `internal` (500, sin detalle al cliente).
+Errores propios: `{ "error": { "code", "message", "details"? } }`. Los errores de PocketBase conservan el status y el body originales; el cliente los muestra sin traducir. En errores de guardado del polling, `last_error` conserva el body JSON original de PocketBase.
 
 | Método y ruta | Función |
 |---|---|
