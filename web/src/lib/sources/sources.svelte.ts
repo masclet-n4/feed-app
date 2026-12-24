@@ -23,9 +23,18 @@ export async function loadSources() {
   }
 }
 
-export async function addSourceWithFeed(name: string, url: string) {
+export async function addSourceWithFeed(name: string, channelName: string, url: string) {
   const source = await api.createSource({ name })
-  await api.createChannel(source.id, { name: 'Portada', type: 'rss', config: { url } })
+  try {
+    await api.createChannel(source.id, { name: channelName, type: 'rss', config: { url } })
+  } catch (error) {
+    try {
+      await api.deleteSource(source.id)
+    } catch {
+      await loadSources()
+    }
+    throw error
+  }
   await loadSources()
 }
 

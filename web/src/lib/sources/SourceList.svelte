@@ -12,19 +12,20 @@
   let mode = $state<Mode>('list')
   let selectedId = $state<string | null>(null)
 
-  // Estado del formulario "Añadir fuente"
+  // Alta única de canal: en una fuente existente o creando una nueva.
   let addUrl = $state('')
+  let sourceId = $state('new')
   let addName = $state('')
+  let channelName = $state('')
   let testing = $state(false)
   let preview = $state<{ title: string; items: { title: string; url?: string }[] } | null>(null)
+  let previewUrl = $state('')
   let previewError = $state('')
   let saving = $state(false)
 
   // Estado de "Detalle de fuente"
   let editing = $state(false)
   let editName = $state('')
-  let chName = $state('')
-  let chUrl = $state('')
   let busy = $state(false)
   let actionError = $state('')
 
@@ -58,10 +59,13 @@
     return { label: 'Activa', kind: 'ok', errorText: '', lastChecked }
   }
 
-  function openAdd() {
+  function openAdd(forSourceId = 'new') {
+    sourceId = forSourceId
     addUrl = ''
     addName = ''
+    channelName = ''
     preview = null
+    previewUrl = ''
     previewError = ''
     actionError = ''
     mode = 'add'
@@ -71,8 +75,6 @@
     selectedId = s.id
     editing = false
     editName = s.name
-    chName = ''
-    chUrl = ''
     actionError = ''
     mode = 'detail'
   }
@@ -83,9 +85,12 @@
     preview = null
     previewError = ''
     try {
-      const res = await previewSource(addUrl.trim())
+      const url = addUrl.trim()
+      const res = await previewSource(url)
+      if (addUrl.trim() !== url) return
       preview = res
-      if (!addName.trim() && res.title) addName = res.title
+      previewUrl = url
+      if (!channelName.trim()) channelName = res.title || 'Portada'
     } catch (e) {
       previewError = e instanceof Error ? e.message : 'No se detectó un feed RSS válido'
     } finally {
@@ -95,11 +100,13 @@
 
   async function onSaveSource(e: SubmitEvent) {
     e.preventDefault()
-    if (!addName.trim() || !addUrl.trim()) return
+    if (!channelName.trim() || !addUrl.trim() || previewUrl !== addUrl.trim()) return
+    if (sourceId === 'new' && !addName.trim()) return
     saving = true
     actionError = ''
     try {
-      await addSourceWithFeed(addName.trim(), addUrl.trim())
+      if (sourceId === 'new') await addSourceWithFeed(addName.trim(), channelName.trim(), addUrl.trim())
+      else await addChannelTo(sourceId, channelName.trim(), addUrl.trim())
       mode = 'list'
     } catch (e) {
       actionError = e instanceof Error ? e.message : 'Error al añadir la fuente'
@@ -147,22 +154,6 @@
     }
   }
 
-  async function onAddChannel(e: SubmitEvent, s: SourceView) {
-    e.preventDefault()
-    if (!chName.trim() || !chUrl.trim()) return
-    busy = true
-    actionError = ''
-    try {
-      await addChannelTo(s.id, chName.trim(), chUrl.trim())
-      chName = ''
-      chUrl = ''
-    } catch (e) {
-      actionError = e instanceof Error ? e.message : 'Error al añadir canal'
-    } finally {
-      busy = false
-    }
-  }
-
   async function onDeleteConfirmed(s: SourceView) {
     busy = true
     actionError = ''
@@ -181,21 +172,39 @@
 </script>
 
 {#if mode === 'add'}
-  <!-- Pantallas 04 y 06: Añadir fuente + Probar fuente + Error -->
+  <!-- Crear un canal RSS y elegir si pertenece a una fuente nueva o existente. -->
   <section class="mx-auto max-w-[460px] px-5 py-5 md:py-8">
     <button class="inline-flex items-center gap-2 text-sm font-bold text-ink" onclick={() => (mode = 'list')}>
       <Icon name="arrow-left" class="h-4 w-4" />
       <span>Fuentes</span>
     </button>
 
-    <h1 class="mt-6 text-2xl font-bold text-ink">Añadir fuente</h1>
-    <p class="mt-1.5 text-[13px] text-muted">Pega una URL para detectar y probar la fuente.</p>
+    <h1 class="mt-6 text-2xl font-bold text-ink">Añadir canal RSS</h1>
+    <p class="mt-1.5 text-[13px] text-muted">Un canal es un feed RSS. Puedes agruparlo en una fuente existente o crear una nueva.</p>
 
     <form onsubmit={onSaveSource} class="mt-6 space-y-4">
       <label class="block">
-        <span class="mb-1.5 block text-[11px] font-bold text-muted">URL</span>
+        <span class="mb-1.5 block text-[11px] font-bold text-muted">Fuente</span>
+        <select bind:value={sourceId} class={inputCls}>
+          <option value="new">Crear una fuente nueva</option>
+          {#each sources.items as s (s.id)}
+            <option value={s.id}>{s.name}</option>
+          {/each}
+        </select>
+      </label>
+
+      {#if sourceId === 'new'}
+        <label class="block">
+          <span class="mb-1.5 block text-[11px] font-bold text-muted">Nombre del medio</span>
+          <input bind:value={addName} required placeholder="Ej. El País" class={inputCls} />
+        </label>
+      {/if}
+
+      <label class="block">
+        <span class="mb-1.5 block text-[11px] font-bold text-muted">URL del feed RSS</span>
         <input
           bind:value={addUrl}
+          oninput={() => { preview = null; previewUrl = ''; previewError = '' }}
           type="url"
           required
           placeholder="https://ejemplo.com/feed.xml"
@@ -204,20 +213,8 @@
       </label>
 
       <label class="block">
-        <span class="mb-1.5 block text-[11px] font-bold text-muted">Nombre</span>
-        <input
-          bind:value={addName}
-          required
-          placeholder="Nombre de la fuente"
-          class={inputCls}
-        />
-      </label>
-
-      <label class="block">
-        <span class="mb-1.5 block text-[11px] font-bold text-muted">Tipo de fuente</span>
-        <select class={inputCls} disabled>
-          <option value="rss">RSS</option>
-        </select>
+        <span class="mb-1.5 block text-[11px] font-bold text-muted">Nombre del canal</span>
+        <input bind:value={channelName} required placeholder="Se sugiere al probar el feed" class={inputCls} />
       </label>
 
       <button
@@ -227,7 +224,7 @@
         class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-surface text-[13px] font-bold text-ink transition hover:bg-line disabled:opacity-50"
       >
         {#if testing}<Icon name="spinner" class="h-4 w-4" />{/if}
-        <span>{testing ? 'Probando…' : 'Probar fuente'}</span>
+        <span>{testing ? 'Probando…' : 'Probar feed'}</span>
       </button>
 
       {#if previewError}
@@ -258,11 +255,11 @@
       <div class="pt-4">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || testing || !preview || previewUrl !== addUrl.trim()}
           class="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-ink text-sm font-bold text-white transition hover:bg-body disabled:opacity-50"
         >
           {#if saving}<Icon name="spinner" class="h-4 w-4" />{/if}
-          <span>{saving ? 'Añadiendo…' : 'Añadir fuente'}</span>
+          <span>{saving ? 'Añadiendo…' : sourceId === 'new' ? 'Crear fuente y canal' : 'Añadir canal'}</span>
         </button>
       </div>
     </form>
@@ -349,15 +346,10 @@
               {/each}
             </ul>
 
-            <form onsubmit={(e) => onAddChannel(e, selected)} class="mt-3 space-y-2">
-              <input bind:value={chName} required placeholder="Nombre del canal (ej. Ciencia)" class={inputCls} />
-              <input bind:value={chUrl} type="url" required placeholder="https://…/feed.xml" class={inputCls} />
-              <button
-                type="submit"
-                disabled={busy}
-                class="h-10 rounded-md bg-surface px-4 text-xs font-bold text-ink hover:bg-line disabled:opacity-50"
-              >+ Añadir canal</button>
-            </form>
+            <button
+              onclick={() => openAdd(selected.id)}
+              class="mt-3 h-10 rounded-md bg-surface px-4 text-xs font-bold text-ink hover:bg-line"
+            >+ Añadir canal RSS</button>
           </div>
         </div>
       {/if}
@@ -433,7 +425,7 @@
         <p class="mt-0.5 text-[13px] text-muted">Gestiona de dónde llega tu información</p>
       </div>
       <button
-        onclick={openAdd}
+        onclick={() => openAdd()}
         class="inline-flex h-[42px] items-center gap-2 rounded-md bg-ink px-5 text-sm font-bold text-white transition hover:bg-body"
       >
         <Icon name="plus" class="h-4 w-4" />
@@ -450,7 +442,7 @@
         </p>
       </div>
       <button
-        onclick={openAdd}
+        onclick={() => openAdd()}
         class="inline-flex h-11 items-center gap-1.5 rounded-md bg-ink px-4 text-xs font-bold text-white"
       >
         <Icon name="plus" class="h-3.5 w-3.5" />
@@ -474,7 +466,7 @@
           <p class="text-sm font-medium text-ink">Aún no tienes fuentes</p>
           <p class="mt-1 text-xs text-muted">Añade un feed RSS para empezar a recibir artículos.</p>
           <button
-            onclick={openAdd}
+            onclick={() => openAdd()}
             class="mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-ink px-4 text-xs font-bold text-white"
           >
             <Icon name="plus" class="h-3.5 w-3.5" />
@@ -488,7 +480,7 @@
             <thead>
               <tr class="bg-surface text-[10px] font-bold uppercase tracking-wider text-muted">
                 <th class="px-4 py-3">Fuente</th>
-                <th class="px-4 py-3">Tipo</th>
+                <th class="px-4 py-3">Canales</th>
                 <th class="px-4 py-3">Estado</th>
                 <th class="px-4 py-3">Última comprobación</th>
                 <th class="w-12 px-4 py-3 text-right"></th>
@@ -502,7 +494,7 @@
                   onclick={() => openDetail(s)}
                 >
                   <td class="px-4 py-4 font-bold text-ink">{s.name}</td>
-                  <td class="px-4 py-4 text-muted">RSS</td>
+                  <td class="px-4 py-4 text-muted">{s.channels.length}</td>
                   <td class="px-4 py-4 {st.kind === 'error' ? 'text-warn-ink' : 'text-ink-2'}">{st.label}</td>
                   <td class="px-4 py-4 text-muted">{relTime(st.lastChecked)}</td>
                   <td class="px-4 py-4 text-right text-muted">
@@ -526,7 +518,7 @@
                 <div class="min-w-0">
                   <p class="truncate text-sm font-bold text-ink">{s.name}</p>
                   <p class="mt-0.5 text-[11px] {st.kind === 'error' ? 'text-warn-ink' : 'text-muted'}">
-                    RSS · {st.label.toLowerCase()}
+                    {s.channels.length} {s.channels.length === 1 ? 'canal' : 'canales'} · {st.label.toLowerCase()}
                     {#if st.lastChecked} · {relTime(st.lastChecked)}{/if}
                   </p>
                 </div>
