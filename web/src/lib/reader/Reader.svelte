@@ -65,7 +65,7 @@
       </button>
       <div class="flex items-center gap-1">
         <button
-          class="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink hover:bg-surface"
+          class="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink hover:bg-surface"
           aria-label={item.saved_at ? 'Quitar de guardados' : 'Guardar'}
           onclick={() => act(() => markSaved(item.id, !item.saved_at))}
         >
@@ -75,7 +75,7 @@
           href={item.url}
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink hover:bg-surface"
+          class="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink hover:bg-surface"
           aria-label="Abrir original"
         >
           <Icon name="external-link" class="h-5 w-5" />
@@ -156,7 +156,7 @@
             alt=""
             loading="lazy"
             referrerpolicy="no-referrer"
-            class="mb-5 w-full rounded-md bg-surface object-cover"
+            class="mb-5 aspect-[16/9] w-full rounded-md bg-surface object-cover"
             onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
           />
         {/each}
@@ -181,7 +181,7 @@
             alt=""
             loading="lazy"
             referrerpolicy="no-referrer"
-            class="mt-5 w-full rounded-md bg-surface object-cover"
+            class="mt-5 aspect-[16/9] w-full rounded-md bg-surface object-cover"
             onerror={(e) => (e.currentTarget as HTMLImageElement).remove()}
           />
         {/each}
@@ -199,9 +199,9 @@
     </article>
 
     <!-- Barra inferior fija móvil (74px) -->
-    <footer class="fixed inset-x-0 bottom-0 z-20 flex h-[74px] items-center justify-between border-t border-line bg-white px-4 md:hidden">
+    <footer class="fixed inset-x-0 bottom-0 z-20 flex min-h-[74px] items-center justify-between border-t border-line bg-white px-4 pb-[env(safe-area-inset-bottom)] md:hidden">
       <button
-        class="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-ink-2 disabled:opacity-35"
+        class="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-xs text-ink-2 disabled:opacity-35"
         disabled={!prevItem}
         onclick={() => prevItem && reader.open(prevItem)}
       >
@@ -209,13 +209,13 @@
         <span>Anterior</span>
       </button>
       <button
-        class="px-3 py-2 text-xs text-ink-2"
+        class="min-h-11 px-3 py-2 text-xs text-ink-2"
         onclick={() => act(() => markRead(item.id, !item.read_at))}
       >
         {item.read_at ? '○ No leído' : '● Leído'}
       </button>
       <button
-        class="inline-flex items-center gap-1.5 px-2 py-2 text-xs text-ink-2 disabled:opacity-35"
+        class="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-xs text-ink-2 disabled:opacity-35"
         disabled={!nextItem}
         onclick={() => nextItem && reader.open(nextItem)}
       >

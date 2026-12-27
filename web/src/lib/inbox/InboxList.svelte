@@ -67,7 +67,7 @@
   <!-- Cabecera móvil (en escritorio la cabecera superior vive en App.svelte para abarcar lista + lector) -->
   <div class="px-5 pt-4 md:hidden">
     <h1 class="text-2xl font-bold text-ink">{nav.view === 'guardados' ? 'Guardados' : 'Bandeja'}</h1>
-    <p class="mt-0.5 text-xs text-muted">
+    <p class="mt-0.5 text-xs text-muted tabular-nums">
       {nav.view === 'guardados' ? `${inbox.totalItems} guardados` : `${unreadCount} sin leer`}
     </p>
 
@@ -76,6 +76,9 @@
       <Icon name="search" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
       <input
         type="search"
+        name="q"
+        aria-label="Buscar artículos"
+        autocomplete="off"
         value={inbox.q}
         oninput={(e) => onSearchInput(e.currentTarget.value)}
         placeholder="Buscar artículos…"
@@ -88,11 +91,11 @@
   <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 md:px-6">
     {#if nav.view === 'bandeja'}
       <button
-        class="h-9 rounded-md px-3.5 text-xs transition md:h-8 { !inbox.unreadOnly ? 'bg-line font-bold text-ink' : 'bg-surface text-ink-2 hover:bg-line/70' }"
+        class="h-11 rounded-md px-3.5 text-xs transition md:h-9 { !inbox.unreadOnly ? 'bg-line font-bold text-ink' : 'bg-surface text-ink-2 hover:bg-line/70' }"
         onclick={() => setUnread(false)}
       >Todo</button>
       <button
-        class="h-9 rounded-md px-3.5 text-xs transition md:h-8 { inbox.unreadOnly ? 'bg-line font-bold text-ink' : 'bg-surface text-ink-2 hover:bg-line/70' }"
+        class="h-11 rounded-md px-3.5 text-xs transition md:h-9 { inbox.unreadOnly ? 'bg-line font-bold text-ink' : 'bg-surface text-ink-2 hover:bg-line/70' }"
         onclick={() => setUnread(true)}
       >Sin leer</button>
     {/if}
@@ -101,7 +104,7 @@
       aria-label="Filtrar por tipo"
       value={inbox.type}
       onchange={(e) => onTypeChange(e.currentTarget.value)}
-      class="h-9 rounded-md bg-surface px-2.5 text-xs text-ink-2 focus:outline-none md:h-8"
+      class="h-11 rounded-md bg-surface px-2.5 text-xs text-ink-2 md:h-9"
     >
       <option value="">Tipo ▾</option>
       {#each types as t (t)}
@@ -113,7 +116,7 @@
       aria-label="Filtrar por fuente"
       value={inbox.sourceId}
       onchange={(e) => onSourceChange(e.currentTarget.value)}
-      class="h-9 max-w-[160px] truncate rounded-md bg-surface px-2.5 text-xs text-ink-2 focus:outline-none md:h-8"
+      class="h-11 max-w-[160px] truncate rounded-md bg-surface px-2.5 text-xs text-ink-2 md:h-9"
     >
       <option value="">Fuente ▾</option>
       {#each sources.items as s (s.id)}
@@ -124,13 +127,13 @@
 
   <!-- Aviso de nuevos llegados en los últimos 5 min -->
   {#if newLast5Min > 0 && nav.view === 'bandeja'}
-    <div class="mx-5 mt-3 rounded-md bg-surface px-3 py-2 text-[11px] text-ink-2 md:mx-6">
+    <div aria-live="polite" class="mx-5 mt-3 rounded-md bg-surface px-3 py-2 text-xs text-ink-2 md:mx-6">
       En los últimos 5 min han llegado <strong class="font-bold text-ink">{newLast5Min}</strong> {newLast5Min === 1 ? 'nuevo' : 'nuevos'}
     </div>
   {/if}
 
   {#if inbox.error}
-    <p class="mx-5 mt-3 rounded-md bg-error-bg px-3 py-2 text-xs text-error-ink md:mx-6">{inbox.error}</p>
+    <p role="alert" class="mx-5 mt-3 rounded-md bg-error-bg px-3 py-2 text-xs text-error-ink md:mx-6">{inbox.error}</p>
   {/if}
 
   <!-- Lista -->
@@ -182,7 +185,7 @@
               class="w-full py-3.5 text-left transition md:rounded-md md:px-4 md:py-3.5 {selected ? 'md:bg-surface' : 'md:hover:bg-canvas'}"
               onclick={() => openItem(item)}
             >
-              <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted md:text-[11px]">
+              <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted md:text-xs">
                 {#if !item.read_at}
                   <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-ink" aria-hidden="true"></span>
                 {/if}
@@ -201,7 +204,7 @@
               </p>
 
               {#if item.excerpt}
-                <p class="mt-1 line-clamp-1 text-[11px] text-muted md:text-xs">
+                <p class="mt-1 line-clamp-1 text-xs text-muted">
                   {item.excerpt}
                 </p>
               {/if}

@@ -57,8 +57,8 @@
 <div class="mx-auto w-full max-w-6xl px-4 py-6 md:px-8">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold leading-tight text-ink">Podcasts</h1>
-      <p class="mt-0.5 text-[13px] text-muted">
+      <h1 class="text-balance text-2xl font-bold leading-tight text-ink">Podcasts</h1>
+      <p class="mt-0.5 text-[13px] text-muted tabular-nums">
         {episodes.length} {episodes.length === 1 ? 'episodio' : 'episodios'} · resumen hablado de las últimas 5 h de noticias
       </p>
     </div>
@@ -66,7 +66,7 @@
       type="button"
       onclick={generate}
       disabled={generating}
-      class="flex items-center gap-2 rounded-md bg-ink px-4 py-2.5 text-sm font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+      class="flex min-h-11 items-center gap-2 rounded-md bg-ink px-4 py-2.5 text-sm font-bold text-white transition hover:opacity-90 disabled:opacity-50"
     >
       {#if generating}
         <Icon name="spinner" class="h-4 w-4" />

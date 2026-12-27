@@ -5,11 +5,14 @@ import type { View } from '../nav/nav.svelte'
 const RECENT_WINDOW_MS = 5 * 60 * 1000
 
 // Estado de la bandeja + filtros (todo via API para poder buscar más allá de la página cargada).
+// Filtros iniciales desde la URL (?q=&source=&type=&unread=1).
+const urlParams = new URLSearchParams(location.search)
+
 export const inbox = $state({
-  unreadOnly: false,
-  sourceId: '',
-  type: '',
-  q: '',
+  unreadOnly: urlParams.get('unread') === '1',
+  sourceId: urlParams.get('source') ?? '',
+  type: urlParams.get('type') ?? '',
+  q: urlParams.get('q') ?? '',
   items: [] as ItemView[],
   totalItems: 0,
   page: 1,

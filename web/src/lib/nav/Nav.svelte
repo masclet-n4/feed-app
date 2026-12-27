@@ -31,11 +31,11 @@
 </nav>
 
 <!-- Móvil: barra inferior fija 74px. -->
-<nav class="fixed inset-x-0 bottom-0 z-20 flex h-[74px] border-t border-line bg-white md:hidden">
+<nav class="fixed inset-x-0 bottom-0 z-20 flex min-h-[74px] border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
   {#each VIEWS as v (v.id)}
     {@const active = nav.view === v.id}
     <button
-      class="flex flex-1 flex-col items-center justify-center gap-1 text-[11px] transition {active ? 'font-bold text-ink' : 'text-muted'}"
+      class="flex flex-1 flex-col items-center justify-center gap-1 text-xs transition {active ? 'font-bold text-ink' : 'text-muted'}"
       onclick={() => go(v.id)}
     >
       <Icon name={iconFor[v.id]} class="h-4 w-4" />

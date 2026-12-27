@@ -167,7 +167,7 @@
     }
   }
 
-  const inputCls = 'h-11 w-full rounded-md border border-input bg-white px-3.5 text-[13px] text-ink placeholder:text-muted focus:border-ink focus:outline-none'
+  const inputCls = 'h-11 w-full rounded-md border border-input bg-white px-3.5 text-[13px] text-ink placeholder:text-muted focus:border-ink'
 </script>
 
 {#if mode === 'add'}
@@ -183,7 +183,7 @@
 
     <form onsubmit={onSaveSource} class="mt-6 space-y-4">
       <label class="block">
-        <span class="mb-1.5 block text-[11px] font-bold text-muted">Fuente</span>
+        <span class="mb-1.5 block text-xs font-bold text-muted">Fuente</span>
         <select bind:value={sourceId} class={inputCls}>
           <option value="new">Crear una fuente nueva</option>
           {#each sources.items as s (s.id)}
@@ -194,17 +194,20 @@
 
       {#if sourceId === 'new'}
         <label class="block">
-          <span class="mb-1.5 block text-[11px] font-bold text-muted">Nombre del medio</span>
-          <input bind:value={addName} required placeholder="Ej. El País" class={inputCls} />
+          <span class="mb-1.5 block text-xs font-bold text-muted">Nombre del medio</span>
+          <input name="source-name" autocomplete="off" bind:value={addName} required placeholder="Ej. El País" class={inputCls} />
         </label>
       {/if}
 
       <label class="block">
-        <span class="mb-1.5 block text-[11px] font-bold text-muted">URL del feed RSS</span>
+        <span class="mb-1.5 block text-xs font-bold text-muted">URL del feed RSS</span>
         <input
           bind:value={addUrl}
           oninput={() => { preview = null; previewUrl = ''; previewError = '' }}
           type="url"
+          name="feed-url"
+          inputmode="url"
+          autocomplete="off"
           required
           placeholder="https://ejemplo.com/feed.xml"
           class={inputCls}
@@ -212,8 +215,8 @@
       </label>
 
       <label class="block">
-        <span class="mb-1.5 block text-[11px] font-bold text-muted">Nombre del canal</span>
-        <input bind:value={channelName} required placeholder="Se sugiere al probar el feed" class={inputCls} />
+        <span class="mb-1.5 block text-xs font-bold text-muted">Nombre del canal</span>
+        <input name="channel-name" autocomplete="off" bind:value={channelName} required placeholder="Se sugiere al probar el feed" class={inputCls} />
       </label>
 
       <button
@@ -248,7 +251,7 @@
       {/if}
 
       {#if actionError}
-        <p class="rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{actionError}</p>
+        <p role="alert" class="rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{actionError}</p>
       {/if}
 
       <div class="pt-4">
@@ -287,7 +290,7 @@
     {/if}
 
     {#if actionError}
-      <p class="mt-4 rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{actionError}</p>
+      <p role="alert" class="mt-4 rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{actionError}</p>
     {/if}
 
     <div class="mt-6 space-y-3">
@@ -312,8 +315,8 @@
         <div class="space-y-4 rounded-md border border-line bg-canvas p-4">
           <form onsubmit={(e) => onSaveEdit(e, selected)} class="space-y-3">
             <label class="block">
-              <span class="mb-1 block text-[11px] font-bold text-muted">Nombre</span>
-              <input bind:value={editName} required class={inputCls} />
+              <span class="mb-1 block text-xs font-bold text-muted">Nombre</span>
+              <input name="edit-name" autocomplete="off" bind:value={editName} required class={inputCls} />
             </label>
             <button
               type="submit"
@@ -325,7 +328,7 @@
           <hr class="border-line" />
 
           <div>
-            <p class="text-[11px] font-bold uppercase tracking-wide text-muted">Canales RSS</p>
+            <p class="text-xs font-bold uppercase tracking-wide text-muted">Canales RSS</p>
             <ul class="mt-2 divide-y divide-line">
               {#each selected.channels as ch (ch.id)}
                 <li class="flex items-center justify-between gap-2 py-2 text-xs">
@@ -392,7 +395,7 @@
       </p>
 
       {#if actionError}
-        <p class="mt-3 rounded-md bg-error-bg px-3 py-2 text-xs text-error-ink">{actionError}</p>
+        <p role="alert" class="mt-3 rounded-md bg-error-bg px-3 py-2 text-xs text-error-ink">{actionError}</p>
       {/if}
 
       <div class="mt-6 space-y-2.5">
@@ -453,7 +456,7 @@
         <p class="mb-4 rounded-md bg-error-bg px-3.5 py-2.5 text-xs text-error-ink">{sources.error}</p>
       {/if}
 
-      <p class="text-[11px] font-bold uppercase tracking-wide text-muted">
+      <p class="text-xs font-bold uppercase tracking-wide text-muted">
         Tus fuentes · {sources.items.length}
       </p>
 
@@ -476,7 +479,7 @@
         <div class="mt-4 hidden overflow-x-auto md:block">
           <table class="w-full border-collapse text-left">
             <thead>
-              <tr class="bg-surface text-[10px] font-bold uppercase tracking-wider text-muted">
+              <tr class="bg-surface text-[11px] font-bold uppercase tracking-wider text-muted">
                 <th class="px-4 py-3">Fuente</th>
                 <th class="px-4 py-3">Canales</th>
                 <th class="px-4 py-3">Estado</th>

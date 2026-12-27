@@ -6,7 +6,8 @@
   --color-ink: #18181b;
   --color-body: #27272a;
   --color-ink-2: #52525b;
-  --color-muted: #71717a;
+  /* Oscurecido para cumplir contraste en texto pequeño (11-12px) sobre surface. */
+  --color-muted: #5b6068;
   --color-input: #d4d4d8;
   --color-line: #e4e4e7;
   --color-surface: #f4f4f5;
@@ -18,7 +19,29 @@
 }
 
 @layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     @apply bg-white font-sans text-ink antialiased;
+    touch-action: manipulation;
+  }
+
+  /* Foco visible solo con teclado (no al hacer clic). */
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
