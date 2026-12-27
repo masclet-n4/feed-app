@@ -132,6 +132,7 @@ export interface PodcastRecord {
   audio_key: string
   tts_job_id: string
   news_count: number
+  generated_at?: string
   created?: string
   updated?: string
 }

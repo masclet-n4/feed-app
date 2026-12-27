@@ -48,4 +48,5 @@ export interface FeedRepository {
   updatePodcast(id: string, patch: Partial<PodcastRecord>): Promise<PodcastRecord>
   getPodcast(id: string): Promise<PodcastRecord>
   listPodcasts(): Promise<PodcastRecord[]>
+  deletePodcast(id: string): Promise<void>
 }

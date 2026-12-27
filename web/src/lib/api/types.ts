@@ -76,6 +76,7 @@ export interface PodcastView {
   credits: string[]
   script: { schema_version: number; lines: { speaker: 'A' | 'B'; text: string }[] } | null
   audio_url?: string
+  generated_at?: string | null
   created?: string
 }
 

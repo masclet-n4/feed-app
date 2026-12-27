@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { selectPodcastItems } from './podcast'
+import { podcastCooldown, selectPodcastItems } from './podcast'
 import type { ItemView } from '../types/feed'
 
 const item = (over: Partial<ItemView>): ItemView => ({
@@ -42,5 +42,28 @@ describe('selectPodcastItems', () => {
   it('caps at 25 items', () => {
     const many = Array.from({ length: 40 }, () => item({}))
     expect(selectPodcastItems(many, now)).toHaveLength(25)
+  })
+})
+
+describe('podcastCooldown', () => {
+  const now = new Date('2026-12-27T21:00:00Z')
+
+  it('no cooldown without previous episode', () => {
+    expect(podcastCooldown(undefined, now)).toBeNull()
+  })
+
+  it('blocks within 5h with retry seconds and availability', () => {
+    const cd = podcastCooldown('2026-12-27 19:30:00.000Z', now)
+    expect(cd?.retryAfterSeconds).toBe(12600)
+    expect(cd?.availableAt.toISOString()).toBe('2026-12-28T00:30:00.000Z')
+  })
+
+  it('allows at and after 5h', () => {
+    expect(podcastCooldown('2026-12-27 16:00:00.000Z', now)).toBeNull()
+    expect(podcastCooldown('2026-12-27 15:00:00.000Z', now)).toBeNull()
+  })
+
+  it('ignores invalid dates', () => {
+    expect(podcastCooldown('no-es-fecha', now)).toBeNull()
   })
 })

@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import type { FeedRepository } from '../database/feed-repository'
 import type { ItemView, PodcastRecord } from '../types/feed'
@@ -8,6 +8,20 @@ import { listInfo } from './list-info'
 const INTERPRETER_BASE_URL = process.env.INTERPRETER_BASE_URL ?? 'http://interpreter:3002'
 const TTS_BASE_URL = process.env.TTS_BASE_URL ?? 'http://tts:8000'
 const WINDOW_MS = 5 * 60 * 60 * 1000
+export const COOLDOWN_MS = WINDOW_MS
+
+/** Cooldown entre episodios: mismo ventana de noticias, no repetir generación. */
+export const podcastCooldown = (
+  latestCreatedIso: string | undefined,
+  now = new Date(),
+): { availableAt: Date; retryAfterSeconds: number } | null => {
+  if (!latestCreatedIso) return null
+  const created = new Date(latestCreatedIso.replace(' ', 'T')).getTime()
+  if (Number.isNaN(created)) return null
+  const availableAt = new Date(created + COOLDOWN_MS)
+  const retryAfterSeconds = Math.ceil((availableAt.getTime() - now.getTime()) / 1000)
+  return retryAfterSeconds > 0 ? { availableAt, retryAfterSeconds } : null
+}
 const MAX_ITEMS = 25
 const SCRIPT_URL_EXPIRES_SECONDS = 600
 const AUDIO_URL_EXPIRES_SECONDS = 3600
@@ -175,6 +189,7 @@ export interface PodcastView {
   credits: unknown
   script: unknown
   audio_url?: string
+  generated_at: string | null
   created?: string
 }
 
@@ -188,16 +203,34 @@ const toPodcastView = async (record: PodcastRecord): Promise<PodcastView> => ({
   ...(record.status === 'done' && record.audio_key
     ? { audio_url: await presignGet(record.audio_key, AUDIO_URL_EXPIRES_SECONDS) }
     : {}),
+  generated_at: record.generated_at ?? null,
   created: record.created,
 })
 
 export const createPodcast = async (feedRepository: FeedRepository): Promise<PodcastView> => {
+  const existing = await feedRepository.listPodcasts()
+  // Esta PocketBase no devuelve created/updated en registros: manda generated_at.
+  const latestCreated = existing.reduce<string | undefined>((latest, r) => {
+    const value = r.generated_at ?? r.created
+    if (!value) return latest
+    const t = new Date(value.replace(' ', 'T')).getTime()
+    const cur = latest ? new Date(latest.replace(' ', 'T')).getTime() : -Infinity
+    return t > cur ? value : latest
+  }, undefined)
+  const cooldown = podcastCooldown(latestCreated)
+  if (cooldown) {
+    throw new AppError(429, 'podcast_cooldown', 'Ya hay un podcast reciente: el siguiente estará disponible cuando la ventana de noticias se renueve', {
+      retry_after_seconds: cooldown.retryAfterSeconds,
+      available_at: cooldown.availableAt.toISOString(),
+    })
+  }
+
   const page = await listInfo(feedRepository, { page: 1, perPage: 200, unread: false, saved: false, archived: false })
   const selected = selectPodcastItems(page.items)
   if (selected.length < 3) throw new AppError(422, 'podcast_no_news', 'No hay suficientes noticias recientes con texto para el podcast')
 
   const title = `Resumen de noticias — ${new Date().toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
-  const record = await feedRepository.createPodcast({ title, status: 'processing', news_count: selected.length })
+  const record = await feedRepository.createPodcast({ title, status: 'processing', news_count: selected.length, generated_at: new Date().toISOString() })
 
   try {
     const script = await interpret(selected)
@@ -222,14 +255,29 @@ export const createPodcast = async (feedRepository: FeedRepository): Promise<Pod
 // Un episodio en 'processing' más de 10 min es un proceso muerto: se marca error al leerlo.
 const STALE_AFTER_MS = 10 * 60 * 1000
 const expireIfStale = async (feedRepository: FeedRepository, record: PodcastRecord): Promise<PodcastRecord> => {
-  if (record.status !== 'processing' || !record.updated) return record
-  const updated = new Date(record.updated.replace(' ', 'T')).getTime()
+  const stamp = record.generated_at ?? record.updated ?? record.created
+  if (record.status !== 'processing' || !stamp) return record
+  const updated = new Date(stamp.replace(' ', 'T')).getTime()
   if (Number.isNaN(updated) || Date.now() - updated <= STALE_AFTER_MS) return record
   return feedRepository.updatePodcast(record.id, { status: 'error' }).catch(() => ({ ...record, status: 'error' }))
 }
 
 export const getPodcast = async (feedRepository: FeedRepository, id: string): Promise<PodcastView> =>
   toPodcastView(await expireIfStale(feedRepository, await feedRepository.getPodcast(id)))
+
+export const removePodcast = async (feedRepository: FeedRepository, id: string): Promise<void> => {
+  const record = await feedRepository.getPodcast(id)
+  await feedRepository.deletePodcast(id)
+  // Limpieza best-effort de RustFS: si falla quedan objetos huérfanos (pocos MB), no bloquea el borrado.
+  const keys = [record.audio_key, `podcasts/${id}/guion.json`].filter(Boolean) as string[]
+  for (const key of keys) {
+    try {
+      await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }))
+    } catch (e) {
+      console.error('[podcast] no se pudo borrar', key, e instanceof Error ? e.message : e)
+    }
+  }
+}
 
 export const listPodcasts = async (feedRepository: FeedRepository): Promise<PodcastView[]> => {
   const records = await feedRepository.listPodcasts()

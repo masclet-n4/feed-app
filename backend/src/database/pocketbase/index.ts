@@ -89,6 +89,10 @@ class PocketBaseFeed implements FeedRepository {
     return this.podcastsCollection.getOne<PodcastRecord>(id)
   }
 
+  deletePodcast(id: string) {
+    return this.podcastsCollection.delete(id)
+  }
+
   listPodcasts() {
     // Sin sort por created: este PocketBase no lo permite (igual que en listInfo).
     return this.podcastsCollection.getList<PodcastRecord>(1, 100).then((r) => r.items)

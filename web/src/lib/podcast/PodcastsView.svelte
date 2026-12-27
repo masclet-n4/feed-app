@@ -9,6 +9,9 @@
   let generating = $state(false)
   let loadingDetail = $state(false)
   let error = $state('')
+  let confirmDeleteId = $state<string | null>(null)
+  let deletingId = $state<string | null>(null)
+  let nowTick = $state(Date.now())
   let audioEl = $state<HTMLAudioElement | undefined>(undefined)
   let transcriptEl = $state<HTMLDivElement | undefined>(undefined)
   let activeLine = $state(-1)
@@ -23,8 +26,14 @@
     if (el && transcriptEl) transcriptEl.scrollTop = Math.max(0, el.offsetTop - 8)
   }
 
+  const stampOf = (e: PodcastView) => e.generated_at ?? e.created ?? ''
   const byDate = (items: PodcastView[]) =>
-    [...items].sort((a, b) => (b.created ?? '').localeCompare(a.created ?? ''))
+    [...items].sort((a, b) => stampOf(b).localeCompare(stampOf(a)))
+
+  onMount(() => {
+    const timer = setInterval(() => (nowTick = Date.now()), 30_000)
+    return () => clearInterval(timer)
+  })
 
   onMount(async () => {
     try {
@@ -36,6 +45,42 @@
     }
   })
 
+  // Cooldown de 5 h tras el episodio más reciente (espejo del 429 del backend).
+  const COOLDOWN_MS = 5 * 60 * 60 * 1000
+  const latestCreatedMs = $derived(
+    episodes.reduce((max, e) => {
+      const stamp = e.generated_at ?? e.created
+      const t = stamp ? new Date(stamp.replace(' ', 'T')).getTime() : NaN
+      return Number.isNaN(t) ? max : Math.max(max, t)
+    }, 0),
+  )
+  const cooldownUntilMs = $derived(latestCreatedMs ? latestCreatedMs + COOLDOWN_MS : 0)
+  const retrySeconds = $derived(Math.max(0, Math.ceil((cooldownUntilMs - nowTick) / 1000)))
+  const canGenerate = $derived(!generating && retrySeconds <= 0)
+  const cooldownLabel = $derived(
+    cooldownUntilMs
+      ? new Date(cooldownUntilMs).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+      : '',
+  )
+
+  async function remove(ep: PodcastView) {
+    deletingId = ep.id
+    error = ''
+    try {
+      await api.deletePodcast(ep.id)
+      episodes = episodes.filter((e) => e.id !== ep.id)
+      if (current?.id === ep.id) {
+        current = undefined
+        activeLine = -1
+      }
+    } catch {
+      error = 'No se pudo borrar ese episodio'
+    } finally {
+      deletingId = null
+      confirmDeleteId = null
+    }
+  }
+
   async function generate() {
     generating = true
     error = ''
@@ -44,7 +89,20 @@
       current = await api.createPodcast()
       episodes = byDate([current, ...episodes.filter((e) => e.id !== current?.id)])
     } catch (e) {
-      error = e instanceof ApiError ? `Error ${e.status}: no se pudo generar el podcast` : 'No se pudo generar el podcast'
+      if (e instanceof ApiError && e.status === 429) {
+        nowTick = Date.now()
+        try {
+          const body = JSON.parse(e.message) as { error?: { details?: { available_at?: string } } }
+          const at = body.error?.details?.available_at
+          error = at
+            ? `Ya hay un podcast reciente. El siguiente estará disponible a las ${new Date(at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`
+            : 'Ya hay un podcast reciente (límite: uno cada 5 h).'
+        } catch {
+          error = 'Ya hay un podcast reciente (límite: uno cada 5 h).'
+        }
+      } else {
+        error = e instanceof ApiError ? `Error ${e.status}: no se pudo generar el podcast` : 'No se pudo generar el podcast'
+      }
     } finally {
       generating = false
     }
@@ -80,12 +138,16 @@
     <button
       type="button"
       onclick={generate}
-      disabled={generating}
+      disabled={!canGenerate}
+      title={retrySeconds > 0 ? `Disponible a las ${cooldownLabel}` : 'Generar un podcast con las noticias de las últimas 5 horas'}
       class="flex min-h-11 items-center gap-2 rounded-md bg-ink px-4 py-2.5 text-sm font-bold text-white transition hover:opacity-90 disabled:opacity-50"
     >
       {#if generating}
         <Icon name="spinner" class="h-4 w-4" />
         Generando podcast…
+      {:else if retrySeconds > 0}
+        <Icon name="play" class="h-4 w-4" filled />
+        Disponible a las {cooldownLabel}
       {:else}
         <Icon name="play" class="h-4 w-4" filled />
         Generar podcast
@@ -110,18 +172,42 @@
       <!-- Lista de episodios -->
       <ul class="flex w-full shrink-0 flex-col gap-2 lg:w-[340px]">
         {#each episodes as ep (ep.id)}
-          <li>
+          <li class="flex items-stretch gap-1.5">
             <button
               type="button"
               onclick={() => select(ep)}
-              class="w-full rounded-md border px-3 py-2.5 text-left transition {current?.id === ep.id ? 'border-ink bg-surface' : 'border-line bg-white hover:border-ink'}"
+              class="min-w-0 flex-1 rounded-md border px-3 py-2.5 text-left transition {current?.id === ep.id ? 'border-ink bg-surface' : 'border-line bg-white hover:border-ink'}"
             >
               <span class="block truncate text-sm font-bold text-ink">{ep.title}</span>
-              <span class="mt-0.5 block text-xs text-muted">
-                {fmtDate(ep.created)} · {ep.news_count} noticias
+              <span class="mt-0.5 block text-xs text-muted tabular-nums">
+                {fmtDate(ep.generated_at ?? ep.created)} · {ep.news_count} noticias
                 {#if ep.status === 'error'}· <span class="font-bold text-red-600">error</span>{/if}
               </span>
             </button>
+            {#if confirmDeleteId === ep.id}
+              <span class="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  disabled={deletingId === ep.id}
+                  onclick={() => remove(ep)}
+                  class="min-h-11 rounded-md px-2.5 text-xs font-bold text-error-ink transition hover:bg-error-bg disabled:opacity-50"
+                >Confirmar</button>
+                <button
+                  type="button"
+                  onclick={() => (confirmDeleteId = null)}
+                  class="min-h-11 rounded-md px-2.5 text-xs text-ink-2 transition hover:bg-surface"
+                >Cancelar</button>
+              </span>
+            {:else}
+              <button
+                type="button"
+                aria-label="Eliminar {ep.title}"
+                onclick={() => (confirmDeleteId = ep.id)}
+                class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center self-center rounded-md text-error-ink transition hover:bg-error-bg"
+              >
+                <Icon name="trash" class="h-4 w-4" />
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>

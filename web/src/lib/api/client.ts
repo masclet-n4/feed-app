@@ -89,6 +89,10 @@ export const api = {
     return request<PodcastView>(`/api/podcasts/${id}`)
   },
 
+  deletePodcast(id: string) {
+    return request<void>(`/api/podcasts/${id}`, { method: 'DELETE' })
+  },
+
   // Síncrono: genera guion y audio en la misma petición (tarda ~15-30 s).
   createPodcast() {
     return request<PodcastView>('/api/podcasts', { method: 'POST', body: JSON.stringify({}) })

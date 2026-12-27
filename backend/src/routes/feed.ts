@@ -14,7 +14,7 @@ import { parseChannelInput, parseChannelPatch, parseInfoPatch, parseInfoQuery, p
 import { onEvent } from '../events'
 import { previewRss } from '../sources/rss'
 import { pollChannel } from '../services/start-polling'
-import { createPodcast, getPodcast, listPodcasts } from '../services/podcast'
+import { createPodcast, getPodcast, listPodcasts, removePodcast } from '../services/podcast'
 // Convierte cualquier excepción en JSON { error: { code, message, details? } }; las internas se registran y no se detallan.
 const withErrors = (handler: (req: BunRequest) => Promise<Response>) => async (req: BunRequest) => {
   try {
@@ -118,6 +118,10 @@ export default (feedRepository: FeedRepository) => ({
   },
   '/api/podcasts/:id': {
     GET: withErrors(async (req) => Response.json(await getPodcast(feedRepository, req.params.id as string))),
+    DELETE: withErrors(async (req) => {
+      await removePodcast(feedRepository, req.params.id as string)
+      return new Response(null, { status: 204 })
+    }),
   },
   '/api/events': {
     GET: (req: BunRequest) => {
