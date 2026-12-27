@@ -67,6 +67,17 @@ export interface InfoDetail extends ItemView {
   content: string
 }
 
+/** Episodio de podcast (GET/POST /api/podcasts). audio_url es firmada y caduca. */
+export interface PodcastView {
+  id: string
+  title: string
+  status: string
+  news_count: number
+  credits: string[]
+  audio_url?: string
+  created?: string
+}
+
 /** Medio con sus canales (GET /api/sources). */
 export interface SourceView {
   id: string

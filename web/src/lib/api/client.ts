@@ -1,4 +1,4 @@
-import type { ChannelView, InfoDetail, InfoPage, InfoPatch, InfoQuery, InfoState, SourceView } from './types'
+import type { ChannelView, InfoDetail, InfoPage, InfoPatch, InfoQuery, InfoState, PodcastView, SourceView } from './types'
 
 // Mantiene intacto el body que devolvió el backend/PocketBase para mostrarlo tal cual.
 export class ApiError extends Error {
@@ -79,5 +79,18 @@ export const api = {
 
   patchChannel(id: string, patch: { name?: string; enabled?: boolean; archived?: boolean; config?: { url: string } }) {
     return request<ChannelView>(`/api/channels/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+  },
+
+  listPodcasts() {
+    return request<PodcastView[]>('/api/podcasts')
+  },
+
+  getPodcast(id: string) {
+    return request<PodcastView>(`/api/podcasts/${id}`)
+  },
+
+  // Síncrono: genera guion y audio en la misma petición (tarda ~15-30 s).
+  createPodcast() {
+    return request<PodcastView>('/api/podcasts', { method: 'POST', body: JSON.stringify({}) })
   },
 }

@@ -7,6 +7,7 @@
   import Nav from './lib/nav/Nav.svelte'
   import SourceList from './lib/sources/SourceList.svelte'
   import Reader from './lib/reader/Reader.svelte'
+  import PodcastBar from './lib/podcast/PodcastBar.svelte'
   import { reader } from './lib/reader/reader.svelte'
   import Icon from './lib/ui/Icon.svelte'
 
@@ -62,6 +63,8 @@
           />
         </label>
       </header>
+
+      <PodcastBar />
 
       <!-- Escritorio: split-view 2 paneles (lista + lector). Móvil: lista o lector a pantalla completa. -->
       <div class="flex min-h-0 flex-1 overflow-hidden">
