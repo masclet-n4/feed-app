@@ -210,13 +210,16 @@ const toPodcastView = async (record: PodcastRecord): Promise<PodcastView> => ({
 export const createPodcast = async (feedRepository: FeedRepository): Promise<PodcastView> => {
   const existing = await feedRepository.listPodcasts()
   // Esta PocketBase no devuelve created/updated en registros: manda generated_at.
-  const latestCreated = existing.reduce<string | undefined>((latest, r) => {
+  // Los episodios en error no queman el cooldown: solo cuentan done/processing.
+  const latestCreated = existing
+    .filter((r) => r.status === 'done' || r.status === 'processing')
+    .reduce<string | undefined>((latest, r) => {
     const value = r.generated_at ?? r.created
     if (!value) return latest
     const t = new Date(value.replace(' ', 'T')).getTime()
     const cur = latest ? new Date(latest.replace(' ', 'T')).getTime() : -Infinity
-    return t > cur ? value : latest
-  }, undefined)
+      return t > cur ? value : latest
+    }, undefined)
   const cooldown = podcastCooldown(latestCreated)
   if (cooldown) {
     throw new AppError(429, 'podcast_cooldown', 'Ya hay un podcast reciente: el siguiente estará disponible cuando la ventana de noticias se renueve', {
