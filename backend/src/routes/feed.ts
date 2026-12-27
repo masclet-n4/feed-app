@@ -14,6 +14,7 @@ import { parseChannelInput, parseChannelPatch, parseInfoPatch, parseInfoQuery, p
 import { onEvent } from '../events'
 import { previewRss } from '../sources/rss'
 import { pollChannel } from '../services/start-polling'
+import { createPodcast, getPodcast, listPodcasts } from '../services/podcast'
 // Convierte cualquier excepción en JSON { error: { code, message, details? } }; las internas se registran y no se detallan.
 const withErrors = (handler: (req: BunRequest) => Promise<Response>) => async (req: BunRequest) => {
   try {
@@ -109,6 +110,14 @@ export default (feedRepository: FeedRepository) => ({
       const id = req.params.id as string
       return Response.json(await setInfoState(feedRepository, id, state))
     })
+  },
+  '/api/podcasts': {
+    GET: withErrors(async () => Response.json(await listPodcasts(feedRepository))),
+    // Síncrono a propósito: genera guion (LLM) y audio (TTS) en la misma petición.
+    POST: withErrors(async () => Response.json(await createPodcast(feedRepository), { status: 201 })),
+  },
+  '/api/podcasts/:id': {
+    GET: withErrors(async (req) => Response.json(await getPodcast(feedRepository, req.params.id as string))),
   },
   '/api/events': {
     GET: (req: BunRequest) => {

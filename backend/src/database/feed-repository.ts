@@ -1,4 +1,4 @@
-import type { FeedChannel, FeedInfo, FeedInfoDraft, FeedSource, InfoQuery } from '../types/feed'
+import type { FeedChannel, FeedInfo, FeedInfoDraft, FeedSource, InfoQuery, PodcastRecord } from '../types/feed'
 
 /** Estado que el polling escribe en el canal tras cada consulta. */
 export type ChannelStatus = Partial<Pick<FeedChannel, 'last_checked_at' | 'last_error' | 'etag' | 'last_modified'>>
@@ -44,4 +44,8 @@ export interface FeedRepository {
   listInfo(query: InfoQuery): Promise<{ items: FeedInfoRecord[]; page: number; perPage: number; totalItems: number }>
   updateInfo(id: string, patch: InfoStatePatch): Promise<FeedInfo>
   getInfo(id: string): Promise<FeedInfoRecord>
+  createPodcast(podcast: Partial<PodcastRecord>): Promise<PodcastRecord>
+  updatePodcast(id: string, patch: Partial<PodcastRecord>): Promise<PodcastRecord>
+  getPodcast(id: string): Promise<PodcastRecord>
+  listPodcasts(): Promise<PodcastRecord[]>
 }

@@ -122,6 +122,20 @@ export interface InfoPage {
   totalItems: number
 }
 
+/** Episodio de podcast tal como lo devuelve PocketBase (colección podcasts). */
+export interface PodcastRecord {
+  id: string
+  title: string
+  status: string // processing | done | error
+  script?: unknown
+  credits?: unknown
+  audio_key: string
+  tts_job_id: string
+  news_count: number
+  created?: string
+  updated?: string
+}
+
 /** Parámetros de GET /api/info ya validados. */
 export interface InfoQuery {
   page: number

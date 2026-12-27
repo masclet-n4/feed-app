@@ -1,7 +1,7 @@
 
 import { pb } from './client'
 import { collectExternalIds, type ChannelPatch, type ChannelStatus, type FeedInfoRecord, type FeedRepository, type InfoStatePatch } from '../feed-repository'
-import type { FeedChannel, FeedInfo, FeedInfoDraft, FeedSource, InfoQuery } from '../../types/feed'
+import type { FeedChannel, FeedInfo, FeedInfoDraft, FeedSource, InfoQuery, PodcastRecord } from '../../types/feed'
 import { AppError } from '../../errors'
 
 // Medios y canales no archivados. != true porque archived puede estar vacío en registros antiguos.
@@ -11,6 +11,7 @@ class PocketBaseFeed implements FeedRepository {
   private sourcesCollection = pb.collection('feed_sources')
   private channelsCollection = pb.collection('feed_channels')
   private infoCollection = pb.collection('feed_info')
+  private podcastsCollection = pb.collection('podcasts')
   getSources(): Promise<FeedSource[]> {
     return this.sourcesCollection.getFullList<FeedSource>({
       expand: "feed_channels_via_source"
@@ -71,6 +72,23 @@ class PocketBaseFeed implements FeedRepository {
 
   getInfo(id: string) {
     return this.infoCollection.getOne<FeedInfoRecord>(id, { expand: 'feed_channel,feed_channel.source' })
+  }
+
+  createPodcast(podcast: Partial<PodcastRecord>) {
+    return this.podcastsCollection.create<PodcastRecord>(podcast)
+  }
+
+  updatePodcast(id: string, patch: Partial<PodcastRecord>) {
+    return this.podcastsCollection.update<PodcastRecord>(id, patch)
+  }
+
+  getPodcast(id: string) {
+    return this.podcastsCollection.getOne<PodcastRecord>(id)
+  }
+
+  listPodcasts() {
+    // Sin sort por created: este PocketBase no lo permite (igual que en listInfo).
+    return this.podcastsCollection.getList<PodcastRecord>(1, 100).then((r) => r.items)
   }
 
   updateInfo(id: string, patch: InfoStatePatch) {
