@@ -10,7 +10,7 @@ const dist = join(import.meta.dir, '../../web/dist')
 
 Bun.serve({
   port,
-  idleTimeout: 120 ,
+  idleTimeout: 255,
   routes: {
     // HEALTH CHECK
     '/api/health': () => Response.json({ ok: true }),

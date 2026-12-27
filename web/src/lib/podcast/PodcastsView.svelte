@@ -9,6 +9,19 @@
   let generating = $state(false)
   let loadingDetail = $state(false)
   let error = $state('')
+  let audioEl = $state<HTMLAudioElement | undefined>(undefined)
+  let transcriptEl = $state<HTMLDivElement | undefined>(undefined)
+  let activeLine = $state(-1)
+
+  // Al reproducir, el diálogo baja solo hasta la intervención actual.
+  function syncTranscript() {
+    if (!audioEl || !audioEl.duration || !current?.script) return
+    const idx = Math.min(current.script.lines.length - 1, Math.floor((audioEl.currentTime / audioEl.duration) * current.script.lines.length))
+    if (idx === activeLine) return
+    activeLine = idx
+    const el = transcriptEl?.querySelector<HTMLElement>(`[data-line="${idx}"]`)
+    if (el && transcriptEl) transcriptEl.scrollTop = Math.max(0, el.offsetTop - 8)
+  }
 
   const byDate = (items: PodcastView[]) =>
     [...items].sort((a, b) => (b.created ?? '').localeCompare(a.created ?? ''))
@@ -27,6 +40,7 @@
     generating = true
     error = ''
     try {
+      activeLine = -1
       current = await api.createPodcast()
       episodes = byDate([current, ...episodes.filter((e) => e.id !== current?.id)])
     } catch (e) {
@@ -40,6 +54,7 @@
     loadingDetail = true
     error = ''
     try {
+      activeLine = -1
       current = await api.getPodcast(ep.id)
     } catch {
       error = 'No se pudo cargar ese episodio'
@@ -118,7 +133,10 @@
         {:else if current}
           <h2 class="text-lg font-bold text-ink">{current.title}</h2>
           {#if current.audio_url}
-            <audio controls preload="metadata" src={current.audio_url} class="mt-3 w-full max-w-[560px]"></audio>
+            <div class="mt-3 flex flex-wrap items-center gap-3">
+              <audio bind:this={audioEl} ontimeupdate={syncTranscript} controls preload="metadata" src={current.audio_url} class="w-full max-w-[560px]"></audio>
+              <a href={current.audio_url} download class="min-h-11 inline-flex items-center rounded-md border border-line bg-white px-3 text-sm font-bold text-ink transition hover:border-ink">Descargar MP3</a>
+            </div>
           {:else if current.status !== 'done'}
             <p class="mt-3 text-sm text-muted">Este episodio no tiene audio ({current.status}).</p>
           {/if}
@@ -126,14 +144,14 @@
           {#if current.script?.lines?.length}
             <h3 class="mt-6 text-sm font-bold uppercase tracking-wide text-muted">Diálogo</h3>
             <!-- Scroll propio: la página no crece; bajas tú al leer. -->
-            <div class="mt-3 flex max-h-[58dvh] flex-col gap-3 overflow-y-auto scroll-smooth border-t border-line px-2 pt-3 pr-5">
+            <div bind:this={transcriptEl} class="relative mt-3 flex max-h-[58dvh] flex-col gap-3 overflow-y-auto scroll-smooth border-t border-line px-2 pt-3 pr-5">
               {#each current.script.lines as line, i (i)}
-                <div class="flex gap-2.5 {line.speaker === 'B' ? 'flex-row-reverse' : ''}">
+                <div data-line={i} class="flex gap-2.5 {line.speaker === 'B' ? 'flex-row-reverse' : ''}">
                   <span
                     class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white {line.speaker === 'A' ? 'bg-ink' : 'bg-muted'}"
                     aria-hidden="true"
                   >{line.speaker}</span>
-                  <div class="max-w-[80%] rounded-md border border-line bg-white px-3 py-2">
+                  <div class="max-w-[80%] rounded-md border bg-white px-3 py-2 {activeLine === i ? 'border-ink' : 'border-line'}">
                     <p class="text-[11px] font-bold text-muted">{speakerLabel(line.speaker)}</p>
                     <p class="mt-0.5 text-sm text-ink">{line.text}</p>
                   </div>

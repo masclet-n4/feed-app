@@ -27,6 +27,7 @@
   let editing = $state(false)
   let editName = $state('')
   let busy = $state(false)
+  let channelToDelete = $state<string | null>(null)
   let actionError = $state('')
 
   const selected = $derived(sources.items.find((s) => s.id === selectedId) ?? null)
@@ -336,13 +337,26 @@
                     <p class="truncate font-medium text-ink">{ch.name}</p>
                     <p class="truncate text-muted">{ch.config.url}</p>
                   </div>
-                  <button
-                    class="shrink-0 rounded p-1.5 text-error-ink hover:bg-error-bg"
-                    aria-label="Eliminar canal {ch.name}"
-                    onclick={() => removeChannel(ch.id)}
-                  >
-                    <Icon name="trash" class="h-3.5 w-3.5" />
-                  </button>
+                  {#if channelToDelete === ch.id}
+                    <span class="flex shrink-0 items-center gap-1">
+                      <button
+                        class="min-h-11 rounded-md px-2.5 text-xs font-bold text-error-ink transition hover:bg-error-bg md:min-h-9"
+                        onclick={() => { channelToDelete = null; removeChannel(ch.id) }}
+                      >Confirmar</button>
+                      <button
+                        class="min-h-11 rounded-md px-2.5 text-xs text-ink-2 transition hover:bg-surface md:min-h-9"
+                        onclick={() => (channelToDelete = null)}
+                      >Cancelar</button>
+                    </span>
+                  {:else}
+                    <button
+                      class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-error-ink transition hover:bg-error-bg md:min-h-9 md:min-w-9"
+                      aria-label="Eliminar canal {ch.name}"
+                      onclick={() => (channelToDelete = ch.id)}
+                    >
+                      <Icon name="trash" class="h-4 w-4" />
+                    </button>
+                  {/if}
                 </li>
               {/each}
             </ul>

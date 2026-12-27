@@ -24,7 +24,7 @@ export async function pollChannel(repo: FeedRepository, channel: FeedChannel, ad
   const where = { source: channel.expand?.source?.name, channel: channel.name }
   try {
     const result = await (adapter ?? ADAPTER_MAP[channel.type]).poll(channel)
-    const known = await repo.getExternalIds(channel.id)
+    const known = await repo.getExternalIds(channel.id, new Date(Date.now() - 30 * 24 * 3600_000).toISOString().replace('T', ' ').slice(0, 19))
     const seen = new Set<string>()
     let failed = 0
     let firstSaveError = ''

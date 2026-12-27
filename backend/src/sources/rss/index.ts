@@ -5,6 +5,29 @@ import { assertPublicUrl } from '../../validation'
 import { decodeEntities, stripTags } from '../../sanitize'
 
 const TIMEOUT_MS = 15_000
+const MAX_FEED_BYTES = 5 * 1024 * 1024
+
+/** Lee el body con tope: un feed hostil no puede agotar la memoria del proceso. */
+async function readTextCapped(res: Response): Promise<string> {
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAX_FEED_BYTES) {
+      await reader.cancel()
+      throw new Error(`Feed demasiado grande (máximo ${MAX_FEED_BYTES} bytes)`)
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  return new TextDecoder().decode(bytes)
+}
 
 const asArray = <T>(v: T | T[] | undefined): T[] => {
   if (v === undefined) return []
@@ -79,7 +102,7 @@ class RssSource implements SourceAdapter {
     }
 
     // ponytail: XML.parse no tipa la forma del RSS; tipar cuando se inspeccionen feeds reales
-    const xml: any = XML.parse(await res.text())
+    const xml: any = XML.parse(await readTextCapped(res))
     if (!xml?.rss?.channel) throw new Error('RSS sin <channel>')
 
     return {
@@ -99,7 +122,7 @@ export async function previewRss(rawUrl: string): Promise<{ title: string; items
   const url = assertPublicUrl(rawUrl)
   const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const xml: any = XML.parse(await res.text())
+  const xml: any = XML.parse(await readTextCapped(res))
   if (!xml?.rss?.channel) throw new Error('No se detectó un feed RSS válido')
   const title = str(xml.rss.channel.title) ?? ''
   const items = parseRssItems(xml).slice(0, 3).map((i) => ({ title: i.title ?? '(sin título)', url: i.url }))

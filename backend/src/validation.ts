@@ -3,10 +3,35 @@ import type { InfoQuery } from './types/feed'
 
 const SOURCE_PATCH_KEYS = ['name', 'website_url', 'enabled', 'archived']
 
+const MAX_BODY_BYTES = 1024 * 1024
+
 export const readJson = async (req: Request): Promise<unknown> => {
+  const declared = Number(req.headers.get('content-length') ?? 0)
+  if (declared > MAX_BODY_BYTES) {
+    throw new AppError(413, 'payload_too_large', `El body supera el máximo de ${MAX_BODY_BYTES} bytes`)
+  }
   try {
-    return await req.json()
-  } catch {
+    // Lectura acotada real: content-length puede mentir o faltar.
+    if (!req.body) return JSON.parse(await req.text())
+    const reader = req.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel()
+        throw new AppError(413, 'payload_too_large', `El body supera el máximo de ${MAX_BODY_BYTES} bytes`)
+      }
+      chunks.push(value)
+    }
+    const bytes = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+    return JSON.parse(new TextDecoder().decode(bytes))
+  } catch (e) {
+    if (e instanceof AppError) throw e
     throw new AppError(400, 'invalid_json', 'El body no es JSON válido')
   }
 }

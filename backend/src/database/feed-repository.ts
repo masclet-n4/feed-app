@@ -40,7 +40,7 @@ export interface FeedRepository {
   /** Borra el medio, sus canales y sus noticias. */
   deleteSource(id: string): Promise<void>
   saveInfo(info: FeedInfoDraft): Promise<{ id: string }>
-  getExternalIds(channelId: string): Promise<Set<string>>
+  getExternalIds(channelId: string, sinceIso?: string): Promise<Set<string>>
   listInfo(query: InfoQuery): Promise<{ items: FeedInfoRecord[]; page: number; perPage: number; totalItems: number }>
   updateInfo(id: string, patch: InfoStatePatch): Promise<FeedInfo>
   getInfo(id: string): Promise<FeedInfoRecord>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { reader } from './reader.svelte'
-  import { inbox, markRead, markSaved } from '../inbox/inbox.svelte'
+  import { inbox, markRead, markSaved, adjacentItem, friendlyError, inboxTotalPages } from '../inbox/inbox.svelte'
   import { nav } from '../nav/nav.svelte'
   import { api } from '../api/client'
   import Icon from '../ui/Icon.svelte'
@@ -23,10 +23,24 @@
   let loading = $state(false)
   let error = $state('')
 
-  // Índice actual dentro de la lista visible para Anterior / Siguiente.
+  // Índice actual dentro de la lista visible para Anterior / Siguiente (cruza páginas).
   const idx = $derived(id ? inbox.items.findIndex((i) => i.id === id) : -1)
-  const prevItem = $derived(idx > 0 ? inbox.items[idx - 1] : null)
-  const nextItem = $derived(idx >= 0 && idx < inbox.items.length - 1 ? inbox.items[idx + 1] : null)
+  const canPrev = $derived(idx > 0 || inbox.page > 1)
+  const canNext = $derived(idx >= 0 && (idx < inbox.items.length - 1 || inbox.page < inboxTotalPages()))
+  let navigating = $state(false)
+
+  async function goAdjacent(dir: 1 | -1) {
+    if (navigating || !id) return
+    navigating = true
+    try {
+      const target = await adjacentItem(id, dir)
+      if (target) reader.open(target)
+    } catch {
+      error = 'No se pudo cargar el artículo vecino'
+    } finally {
+      navigating = false
+    }
+  }
 
   $effect(() => {
     const current = id
@@ -37,7 +51,7 @@
     api
       .getInfo(current)
       .then((d) => { if (reader.item?.id === current) content = d.content ?? '' })
-      .catch((e) => { error = e instanceof Error ? e.message : 'Error desconocido' })
+      .catch((e) => { error = friendlyError(e, 'No se pudo cargar el artículo') })
       .finally(() => { loading = false })
   })
 
@@ -47,7 +61,7 @@
       const s = await action()
       if (reader.item) reader.item = { ...reader.item, read_at: s.read_at, saved_at: s.saved_at }
     } catch (e) {
-      error = e instanceof Error ? e.message : 'Error desconocido'
+      error = friendlyError(e, 'No se pudo guardar el cambio')
     }
   }
 </script>
@@ -125,16 +139,16 @@
           <div class="ml-auto flex items-center gap-1">
             <button
               class="inline-flex h-[38px] items-center gap-1 rounded-md px-2.5 text-xs text-ink-2 transition hover:bg-surface disabled:opacity-35"
-              disabled={!prevItem}
-              onclick={() => prevItem && reader.open(prevItem)}
+              disabled={!canPrev || navigating}
+              onclick={() => goAdjacent(-1)}
             >
               <Icon name="arrow-left" class="h-3.5 w-3.5" />
               <span>Anterior</span>
             </button>
             <button
               class="inline-flex h-[38px] items-center gap-1 rounded-md px-2.5 text-xs text-ink-2 transition hover:bg-surface disabled:opacity-35"
-              disabled={!nextItem}
-              onclick={() => nextItem && reader.open(nextItem)}
+              disabled={!canNext || navigating}
+              onclick={() => goAdjacent(1)}
             >
               <span>Siguiente</span>
               <Icon name="arrow-right" class="h-3.5 w-3.5" />
@@ -202,8 +216,8 @@
     <footer class="fixed inset-x-0 bottom-0 z-20 flex min-h-[74px] items-center justify-between border-t border-line bg-white px-4 pb-[env(safe-area-inset-bottom)] md:hidden">
       <button
         class="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-xs text-ink-2 disabled:opacity-35"
-        disabled={!prevItem}
-        onclick={() => prevItem && reader.open(prevItem)}
+        disabled={!canPrev || navigating}
+        onclick={() => goAdjacent(-1)}
       >
         <Icon name="arrow-left" class="h-3.5 w-3.5" />
         <span>Anterior</span>
@@ -216,8 +230,8 @@
       </button>
       <button
         class="inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-xs text-ink-2 disabled:opacity-35"
-        disabled={!nextItem}
-        onclick={() => nextItem && reader.open(nextItem)}
+        disabled={!canNext || navigating}
+        onclick={() => goAdjacent(1)}
       >
         <span>Siguiente</span>
         <Icon name="arrow-right" class="h-3.5 w-3.5" />

@@ -94,7 +94,7 @@ const interpret = async (items: PodcastNewsItem[]): Promise<Guion> => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: JSON.stringify({ items }), schema: GUION_SCHEMA, system_prompt: PODCAST_SYSTEM_PROMPT }),
-      signal: AbortSignal.timeout(180_000),
+      signal: AbortSignal.timeout(120_000),
     })
   } catch {
     throw new AppError(502, 'podcast_upstream', 'No se pudo contactar con ai-interpreter')
@@ -150,7 +150,7 @@ const synthesize = async (scriptUrl: string, idempotencyKey: string): Promise<{ 
   if (!res.ok) return upstreamError('tts-service', res)
   const { job_id: jobId } = await res.json() as { job_id: string }
 
-  const deadline = Date.now() + 240_000
+  const deadline = Date.now() + 90_000
   while (Date.now() < deadline) {
     const statusRes = await fetch(`${TTS_BASE_URL}/tts/jobs/${jobId}`, { signal: AbortSignal.timeout(15_000) })
     if (!statusRes.ok) return upstreamError('tts-service', statusRes)
@@ -219,10 +219,20 @@ export const createPodcast = async (feedRepository: FeedRepository): Promise<Pod
   }
 }
 
+// Un episodio en 'processing' más de 10 min es un proceso muerto: se marca error al leerlo.
+const STALE_AFTER_MS = 10 * 60 * 1000
+const expireIfStale = async (feedRepository: FeedRepository, record: PodcastRecord): Promise<PodcastRecord> => {
+  if (record.status !== 'processing' || !record.updated) return record
+  const updated = new Date(record.updated.replace(' ', 'T')).getTime()
+  if (Number.isNaN(updated) || Date.now() - updated <= STALE_AFTER_MS) return record
+  return feedRepository.updatePodcast(record.id, { status: 'error' }).catch(() => ({ ...record, status: 'error' }))
+}
+
 export const getPodcast = async (feedRepository: FeedRepository, id: string): Promise<PodcastView> =>
-  toPodcastView(await feedRepository.getPodcast(id))
+  toPodcastView(await expireIfStale(feedRepository, await feedRepository.getPodcast(id)))
 
 export const listPodcasts = async (feedRepository: FeedRepository): Promise<PodcastView[]> => {
   const records = await feedRepository.listPodcasts()
-  return Promise.all(records.map(toPodcastView))
+  const fresh = await Promise.all(records.map((r) => expireIfStale(feedRepository, r)))
+  return Promise.all(fresh.map(toPodcastView))
 }

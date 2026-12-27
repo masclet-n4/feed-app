@@ -35,9 +35,12 @@ class PocketBaseFeed implements FeedRepository {
     return this.infoCollection.create(info, { requestKey: info.external_id })
   }
 
-  getExternalIds(channelId: string): Promise<Set<string>> {
+  getExternalIds(channelId: string, sinceIso?: string): Promise<Set<string>> {
     return collectExternalIds((page) => this.infoCollection.getList<{ external_id: string }>(page, 1000, {
-      filter: pb.filter('feed_channel = {:c}', { c: channelId }),
+      // Ventana reciente: sin ella, cada ciclo trae los ids de todo el histórico del canal.
+      filter: sinceIso
+        ? pb.filter('feed_channel = {:c} && published_at >= {:since}', { c: channelId, since: sinceIso })
+        : pb.filter('feed_channel = {:c}', { c: channelId }),
       sort: '-published_at',
       fields: 'external_id',
     }))
