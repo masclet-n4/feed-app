@@ -4,6 +4,7 @@
 
   const iconFor: Record<string, IconName> = {
     bandeja: 'inbox',
+    podcasts: 'podcast',
     guardados: 'star',
     fuentes: 'sources',
   }

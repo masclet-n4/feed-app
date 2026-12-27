@@ -173,6 +173,7 @@ export interface PodcastView {
   status: string
   news_count: number
   credits: unknown
+  script: unknown
   audio_url?: string
   created?: string
 }
@@ -183,6 +184,7 @@ const toPodcastView = async (record: PodcastRecord): Promise<PodcastView> => ({
   status: record.status,
   news_count: record.news_count ?? 0,
   credits: record.credits ?? [],
+  script: record.script ?? null,
   ...(record.status === 'done' && record.audio_key
     ? { audio_url: await presignGet(record.audio_key, AUDIO_URL_EXPIRES_SECONDS) }
     : {}),

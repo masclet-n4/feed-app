@@ -74,6 +74,7 @@ export interface PodcastView {
   status: string
   news_count: number
   credits: string[]
+  script: { schema_version: number; lines: { speaker: 'A' | 'B'; text: string }[] } | null
   audio_url?: string
   created?: string
 }

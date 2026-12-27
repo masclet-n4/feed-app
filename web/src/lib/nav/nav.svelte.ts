@@ -1,4 +1,4 @@
-export type View = 'bandeja' | 'guardados' | 'fuentes'
+export type View = 'bandeja' | 'podcasts' | 'guardados' | 'fuentes'
 
 // Pestaña activa. Compartida por la barra móvil y la sidebar de escritorio.
 export const nav = $state({ view: 'bandeja' as View })
@@ -13,6 +13,7 @@ export const go = (view: View) => {
 
 export const VIEWS: { id: View; label: string }[] = [
   { id: 'bandeja', label: 'Bandeja' },
+  { id: 'podcasts', label: 'Podcasts' },
   { id: 'guardados', label: 'Guardados' },
   { id: 'fuentes', label: 'Fuentes' },
 ]

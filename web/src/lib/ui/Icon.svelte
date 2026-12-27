@@ -18,6 +18,7 @@
     | 'play'
     | 'chevron-right'
     | 'x'
+    | 'podcast'
 
   let { name, class: cls = 'h-4 w-4', filled = false }: { name: IconName; class?: string; filled?: boolean } = $props()
 
@@ -39,6 +40,7 @@
     play: 'M5 3l14 9-14 9V3z',
     'chevron-right': 'M9 18l6-6-6-6',
     x: 'M18 6L6 18M6 6l12 12',
+    podcast: 'M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v1a7 7 0 0 1-14 0v-1M12 18v4',
   }
 </script>
 

@@ -7,7 +7,7 @@
   import Nav from './lib/nav/Nav.svelte'
   import SourceList from './lib/sources/SourceList.svelte'
   import Reader from './lib/reader/Reader.svelte'
-  import PodcastBar from './lib/podcast/PodcastBar.svelte'
+  import PodcastsView from './lib/podcast/PodcastsView.svelte'
   import { reader } from './lib/reader/reader.svelte'
   import Icon from './lib/ui/Icon.svelte'
 
@@ -41,6 +41,10 @@
       <div class="min-h-0 flex-1 overflow-y-auto">
         <SourceList />
       </div>
+    {:else if nav.view === 'podcasts'}
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <PodcastsView />
+      </div>
     {:else}
       <!-- Cabecera de escritorio (80px) con título + buscador, fiel a 05 Bandeja escritorio -->
       <header class="hidden h-20 shrink-0 items-center justify-between border-b border-line px-8 md:flex">
@@ -63,8 +67,6 @@
           />
         </label>
       </header>
-
-      <PodcastBar />
 
       <!-- Escritorio: split-view 2 paneles (lista + lector). Móvil: lista o lector a pantalla completa. -->
       <div class="flex min-h-0 flex-1 overflow-hidden">
