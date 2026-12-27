@@ -125,7 +125,8 @@
 
           {#if current.script?.lines?.length}
             <h3 class="mt-6 text-sm font-bold uppercase tracking-wide text-muted">Diálogo</h3>
-            <div class="mt-3 flex flex-col gap-3">
+            <!-- Scroll propio: la página no crece; bajas tú al leer. -->
+            <div class="mt-3 flex max-h-[58dvh] flex-col gap-3 overflow-y-auto scroll-smooth border-t border-line pt-3 pr-1">
               {#each current.script.lines as line, i (i)}
                 <div class="flex gap-2.5 {line.speaker === 'B' ? 'flex-row-reverse' : ''}">
                   <span
